@@ -18,19 +18,25 @@
 import type opentype from 'opentype.js';
 
 export interface SvgExportOptions {
+  glyphSize: number; // Normalized vector size (default: 64px for standard ~2,400px artboard)
   columns: number;
   spacingH: number; // Horizontal gap / tracking (0% to 200%)
   spacingV: number; // Vertical gap / leading (0% to 200%)
   includeGuides: boolean;
+  includeBackground: boolean; // false by default (transparent canvas, no blocking rect in Illustrator)
+  groupCategories: boolean; // false by default (100% unlocked individual glyph paths)
   fillColor: string;
   separateCategoryRows: boolean;
 }
 
 export const DEFAULT_SVG_OPTIONS: SvgExportOptions = {
+  glyphSize: 64, // Compact standard vector canvas size (e.g. ~2400 x ~3800 px)
   columns: 26, // 26 columns perfectly aligns A-Z and a-z across single rows
   spacingH: 30, // 30% horizontal safe margin
   spacingV: 35, // 35% vertical safe margin
   includeGuides: false, // Pure clean vector shapes by default
+  includeBackground: false, // Transparent canvas by default (no giant rect locking selection)
+  groupCategories: false, // Default false: completely unlocked flat glyph paths
   fillColor: '#18181b',
   separateCategoryRows: true, // Start each category on a fresh row
 };
@@ -260,18 +266,24 @@ export function generateFontSvgMatrix(
   const { orderedItems, categoryStats } = getOrderedFontGlyphs(font);
   const totalGlyphs = font.glyphs.length;
 
+  const glyphSize = Math.max(16, opts.glyphSize || 64);
   const upm = font.unitsPerEm || 1000;
+  const scale = glyphSize / upm;
+
   const ascender = font.ascender || Math.round(upm * 0.8);
   const descender = font.descender || Math.round(-upm * 0.2);
   const emHeight = ascender - descender;
 
-  // Dynamic cell dimensions with user-controlled horizontal & vertical spacing multipliers
+  const scaledAscender = ascender * scale;
+  const scaledEmHeight = emHeight * scale;
+
+  // Compact, standard vector cell dimensions with user-controlled spacing multipliers
   const hMultiplier = 1.1 + (Math.max(0, opts.spacingH) / 100);
   const vMultiplier = 1.1 + (Math.max(0, opts.spacingV) / 100);
 
-  const cellWidth = Math.round(upm * hMultiplier);
-  const cellHeight = Math.round(emHeight * vMultiplier);
-  const padding = Math.round(upm * 0.25);
+  const cellWidth = Math.round(glyphSize * hMultiplier);
+  const cellHeight = Math.round(scaledEmHeight * vMultiplier);
+  const padding = Math.round(glyphSize * 0.35);
 
   const cols = Math.max(1, opts.columns);
   let rows = 0;
@@ -336,7 +348,9 @@ export function generateFontSvgMatrix(
   svg += `    FONTOPSY GLYPH MATRIX EXPORTER\n`;
   svg += `    Font: ${safeFontName}\n`;
   svg += `    Total Glyphs Exported: ${totalGlyphs} (100% complete)\n`;
+  svg += `    Glyph Size: ${glyphSize}px (Compact Lossless Vector Workspace: ${totalWidth}x${totalHeight}px)\n`;
   svg += `    Grid Layout: ${cols} Columns x ${rows} Rows\n`;
+  svg += `    Unlocked Flat Mode: ${!opts.groupCategories} (Every glyph individually selectable in Illustrator/Corel)\n`;
   svg += `    Created: ${dateStr}\n`;
   categoryStats.forEach(cs => {
     svg += `    - ${cs.name}: ${cs.count} glyphs\n`;
@@ -345,54 +359,67 @@ export function generateFontSvgMatrix(
 
   svg += `  <style>\n`;
   svg += `    .fontopsy-glyph { fill: ${opts.fillColor}; }\n`;
-  svg += `    .fontopsy-guide-cell { fill: none; stroke: #e4e4e7; stroke-width: ${Math.max(1, Math.round(upm * 0.002))}; stroke-dasharray: 4,4; opacity: 0.7; }\n`;
-  svg += `    .fontopsy-guide-baseline { stroke: #06b6d4; stroke-width: ${Math.max(1, Math.round(upm * 0.003))}; opacity: 0.6; }\n`;
+  if (opts.includeGuides) {
+    svg += `    .fontopsy-guide-cell { fill: none; stroke: #d4d4d8; stroke-width: 0.75; stroke-dasharray: 2,2; opacity: 0.6; }\n`;
+    svg += `    .fontopsy-guide-baseline { stroke: #06b6d4; stroke-width: 0.75; opacity: 0.6; }\n`;
+  }
   svg += `  </style>\n\n`;
 
-  // Clean White Background for Illustrator/Corel compatibility
-  svg += `  <rect width="100%" height="100%" fill="#ffffff" />\n\n`;
+  // Background rect (optional, default false so it doesn't block selection in Illustrator)
+  if (opts.includeBackground) {
+    svg += `  <!-- Canvas Artboard Background (Optional) -->\n`;
+    svg += `  <rect id="artboard_bg" width="100%" height="100%" fill="#ffffff" />\n\n`;
+  }
 
-  // Category Groups
+  // Iterate categories
   categoryStats.forEach(cat => {
     const items = placedItems.filter(p => p.categoryId === cat.id);
     if (items.length === 0) return;
 
     svg += `  <!-- Category: ${cat.name} (${items.length} glyphs) -->\n`;
-    svg += `  <g id="${cat.id}" data-category-name="${xmlEscape(cat.name)}" data-count="${items.length}">\n`;
+    if (opts.groupCategories) {
+      svg += `  <g id="${cat.id}" data-category-name="${xmlEscape(cat.name)}" data-count="${items.length}">\n`;
+    }
 
     items.forEach(item => {
       const g = font.glyphs.get(item.gid);
-      const adv = g.advanceWidth || upm;
+      const adv = (g.advanceWidth || upm) * scale;
       // Horizontally and vertically center the glyph within the safe cell
       const originX = Math.round(item.x + (cellWidth - adv) / 2);
-      const originY = Math.round(item.y + (cellHeight - emHeight) / 2 + ascender);
+      const originY = Math.round(item.y + (cellHeight - scaledEmHeight) / 2 + scaledAscender);
 
       const safeId = `glyph_${item.gid}_${safeXmlId(item.name)}`;
       const safeName = xmlEscape(item.name);
+      const unicodeAttr = item.unicodeHex ? ` data-unicode="${item.unicodeHex}"` : '';
 
-      svg += `    <g id="${safeId}" data-gid="${item.gid}" data-name="${safeName}"${item.unicodeHex ? ` data-unicode="${item.unicodeHex}"` : ''}>\n`;
-
-      // Optional Metric Guides (subtle boundary & baseline)
-      if (opts.includeGuides) {
-        svg += `      <rect class="fontopsy-guide-cell" x="${item.x}" y="${item.y}" width="${cellWidth}" height="${cellHeight}" />\n`;
-        svg += `      <line class="fontopsy-guide-baseline" x1="${item.x}" y1="${originY}" x2="${item.x + cellWidth}" y2="${originY}" />\n`;
-      }
-
-      // Pure Glyph Vector Path (No text labels)
       try {
-        const p = g.getPath(originX, originY, upm);
+        const p = g.getPath(originX, originY, glyphSize);
         const pathData = p.toPathData(2);
-        if (pathData && pathData.length > 0) {
-          svg += `      <path class="fontopsy-glyph" d="${pathData}" />\n`;
+
+        if (opts.includeGuides) {
+          svg += `    <g id="${safeId}" data-gid="${item.gid}" data-name="${safeName}" data-category="${xmlEscape(cat.name)}"${unicodeAttr}>\n`;
+          svg += `      <rect class="fontopsy-guide-cell" x="${item.x}" y="${item.y}" width="${cellWidth}" height="${cellHeight}" />\n`;
+          svg += `      <line class="fontopsy-guide-baseline" x1="${item.x}" y1="${originY}" x2="${item.x + cellWidth}" y2="${originY}" />\n`;
+          if (pathData && pathData.length > 0) {
+            svg += `      <path class="fontopsy-glyph" d="${pathData}" />\n`;
+          }
+          svg += `    </g>\n`;
+        } else {
+          // Pure unlocked flat glyph path: directly clickable and editable in Illustrator/Corel
+          if (pathData && pathData.length > 0) {
+            svg += `  <path id="${safeId}" class="fontopsy-glyph" data-gid="${item.gid}" data-name="${safeName}" data-category="${xmlEscape(cat.name)}"${unicodeAttr} d="${pathData}" />\n`;
+          }
         }
       } catch (err) {
         console.warn(`Failed to generate path for glyph ${item.gid} (${item.name}):`, err);
       }
-
-      svg += `    </g>\n`;
     });
 
-    svg += `  </g>\n\n`;
+    if (opts.groupCategories) {
+      svg += `  </g>\n\n`;
+    } else {
+      svg += `\n`;
+    }
   });
 
   svg += `</svg>\n`;

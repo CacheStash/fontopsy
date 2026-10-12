@@ -121,8 +121,36 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
           <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
             {/* Left Controls */}
             <div className="flex flex-wrap items-center gap-4">
-              {/* Columns Selector */}
+              {/* Glyph Size Selector (Compact Normalized Artboard) */}
               <div className="flex items-center gap-2">
+                <span className="text-zinc-400 flex items-center gap-1 font-semibold">
+                  <span>Size:</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  {[
+                    { size: 48, label: '48px' },
+                    { size: 64, label: '64px (Std)' },
+                    { size: 96, label: '96px' },
+                    { size: 128, label: '128px' },
+                  ].map(item => (
+                    <button
+                      key={item.size}
+                      onClick={() => setOptions(prev => ({ ...prev, glyphSize: item.size }))}
+                      className={`px-2 py-1 rounded text-xs transition-all ${
+                        options.glyphSize === item.size
+                          ? 'bg-cyan-500 text-black font-bold shadow-xs'
+                          : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                      title={`Scale vector glyphs to ${item.size}px for compact artboard`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Columns Selector */}
+              <div className="flex items-center gap-2 border-l border-zinc-800 pl-4">
                 <span className="text-zinc-400 flex items-center gap-1">
                   <Grid size={13} />
                   <span>Columns:</span>
@@ -132,7 +160,7 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
                     <button
                       key={num}
                       onClick={() => setOptions(prev => ({ ...prev, columns: num }))}
-                      className={`px-2.5 py-1 rounded text-xs transition-all ${
+                      className={`px-2 py-1 rounded text-xs transition-all ${
                         options.columns === num
                           ? 'bg-cyan-500 text-black font-bold shadow-xs'
                           : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -147,6 +175,18 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
 
               {/* Toggles */}
               <div className="flex items-center gap-3 border-l border-zinc-800 pl-4">
+                <label className="flex items-center gap-1.5 cursor-pointer text-zinc-300 hover:text-white select-none" title="Keep glyphs completely flat and ungrouped for instant selection in Illustrator/Corel">
+                  <input
+                    type="checkbox"
+                    checked={!options.groupCategories}
+                    onChange={e =>
+                      setOptions(prev => ({ ...prev, groupCategories: !e.target.checked }))
+                    }
+                    className="accent-cyan-400 rounded"
+                  />
+                  <span className="text-emerald-400 font-semibold">Unlocked (No Groups)</span>
+                </label>
+
                 <label className="flex items-center gap-1.5 cursor-pointer text-zinc-300 hover:text-white select-none">
                   <input
                     type="checkbox"
@@ -169,6 +209,18 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
                     className="accent-cyan-400 rounded"
                   />
                   <span>Metric Guides</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 cursor-pointer text-zinc-300 hover:text-white select-none" title="Embed white rectangle background (disabled by default for transparent canvas)">
+                  <input
+                    type="checkbox"
+                    checked={options.includeBackground}
+                    onChange={e =>
+                      setOptions(prev => ({ ...prev, includeBackground: e.target.checked }))
+                    }
+                    className="accent-cyan-400 rounded"
+                  />
+                  <span>White Background</span>
                 </label>
               </div>
 

@@ -6,7 +6,7 @@ import {
   Copy,
   Check,
   ArrowRight,
-  Sparkles,
+  Sliders,
   Search,
   RotateCcw,
   CheckSquare,
@@ -89,7 +89,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
         </div>
         <button
           onClick={handleCopyCss}
-          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 flex items-center gap-1.5 self-start sm:self-center transition-all whitespace-nowrap cursor-pointer"
+          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 flex items-center gap-1.5 self-start sm:self-center transition-colors whitespace-nowrap cursor-pointer"
         >
           {copiedCss ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
           <span>{copiedCss ? 'Copied CSS!' : 'Copy CSS'}</span>
@@ -117,7 +117,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
             fontVariationSettings: variationSettingsCss || 'normal',
             fontSize: '28px',
           }}
-          className="w-full bg-zinc-900/70 border border-zinc-700/80 rounded-xl px-4 py-3 text-zinc-100 outline-none focus:border-cyan-500 transition-all font-normal shadow-none"
+          className="w-full bg-zinc-900/70 border border-zinc-700/80 rounded-xl px-4 py-3 text-zinc-100 outline-none focus:border-cyan-500 transition-colors font-normal shadow-none"
         />
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -155,7 +155,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search features..."
-                className="pl-8 pr-3 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-600 transition-all w-36 sm:w-48"
+                className="pl-8 pr-3 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-600 transition-colors w-36 sm:w-48"
               />
             </div>
 
@@ -164,7 +164,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
               <button
                 type="button"
                 onClick={onResetFeatures}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Reset to default features (kern, liga)"
               >
                 <RotateCcw size={12} className="text-zinc-400" />
@@ -177,7 +177,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleAllFeatures(false)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Disable all OpenType features"
               >
                 <Square size={12} className="text-zinc-400" />
@@ -190,7 +190,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleAllFeatures(true)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Enable all detected OpenType features"
               >
                 <CheckSquare size={12} className="text-cyan-400" />
@@ -227,7 +227,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
                       onToggleFeature(f.tag, !isEnabled);
                     }
                   }}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer select-none flex items-center justify-between gap-3 ${
+                  className={`p-3.5 rounded-xl border transition-colors cursor-pointer select-none flex items-center justify-between gap-3 ${
                     isEnabled
                       ? 'bg-cyan-950/40 border-cyan-500/60 shadow-[0_0_15px_rgba(6,182,212,0.15)] ring-1 ring-cyan-500/30'
                       : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'
@@ -269,7 +269,7 @@ export const FeatureInspector: React.FC<FeatureInspectorProps> = ({
       {ligatures.length > 0 && (
         <div className="space-y-3 pt-4 border-t border-zinc-800">
           <div className="text-xs font-mono text-zinc-400 uppercase tracking-wider font-semibold flex items-center gap-2">
-            <Sparkles size={14} className="text-amber-400" />
+            <Sliders size={14} className="text-amber-400" />
             <span>Ligature & Substitution Visual Dictionary ({ligatures.length})</span>
           </div>
 

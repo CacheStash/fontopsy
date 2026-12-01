@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { VariableAxis, VariableInstance } from '../types/font';
-import { Sliders, RotateCcw, Copy, Check, Sparkles } from 'lucide-react';
+import { Sliders, RotateCcw, Copy, Check } from 'lucide-react';
 
 interface VariableAxesControllerProps {
   axes: VariableAxis[];
@@ -36,7 +36,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
       {/* Header & Auto-Detect Telemetry */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-cyan-950 border border-cyan-500/50 text-cyan-400 animate-pulse">
+          <div className="p-2 rounded-xl bg-cyan-950 border border-cyan-500/50 text-cyan-400">
             <Sliders size={18} />
           </div>
           <div>
@@ -45,7 +45,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
                 Variable Font Axes Controller
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-bold flex items-center gap-1">
-                <Sparkles size={11} />
+                <Sliders size={11} />
                 AUTO-DETECTED
               </span>
             </div>
@@ -62,7 +62,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
         <div className="flex items-center gap-2 self-start sm:self-center">
           <button
             onClick={onReset}
-            className="px-3 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-800 transition-all flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-800 transition-colors flex items-center gap-1.5"
             title="Reset all axes to default positions"
           >
             <RotateCcw size={13} />
@@ -71,7 +71,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
 
           <button
             onClick={handleCopyCss}
-            className="px-3 py-1.5 rounded-lg text-xs font-mono bg-cyan-950 hover:bg-cyan-900 text-cyan-300 border border-cyan-700/80 transition-all flex items-center gap-1.5 font-semibold"
+            className="px-3 py-1.5 rounded-lg text-xs font-mono bg-cyan-950 hover:bg-cyan-900 text-cyan-300 border border-cyan-700/80 transition-colors flex items-center gap-1.5 font-semibold"
           >
             {copiedCss ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
             <span>{copiedCss ? 'COPIED!' : 'COPY CSS'}</span>
@@ -96,7 +96,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
                 <button
                   key={idx}
                   onClick={() => onSetCoordinates(inst.coordinates)}
-                  className={`px-3 py-1 rounded-lg text-xs font-mono transition-all ${
+                  className={`px-3 py-1 rounded-lg text-xs font-mono transition-colors ${
                     isActive
                       ? 'bg-cyan-500 text-black font-bold shadow-[0_0_12px_rgba(6,182,212,0.4)]'
                       : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800'
@@ -119,7 +119,7 @@ export const VariableAxesController: React.FC<VariableAxesControllerProps> = ({
           return (
             <div
               key={axis.tag}
-              className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 hover:border-zinc-700 transition-all space-y-2.5 shadow-inner"
+              className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 hover:border-zinc-700 transition-colors space-y-2.5 shadow-inner"
             >
               <div className="flex items-center justify-between text-xs font-mono">
                 <div>

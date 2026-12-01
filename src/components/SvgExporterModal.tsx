@@ -11,7 +11,7 @@ import {
   Copy,
   Check,
   FileCode,
-  Sparkles,
+  Sliders,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -136,7 +136,7 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
                     <button
                       key={item.size}
                       onClick={() => setOptions(prev => ({ ...prev, glyphSize: item.size }))}
-                      className={`px-2 py-1 rounded text-xs transition-all ${
+                      className={`px-2 py-1 rounded text-xs transition-colors ${
                         options.glyphSize === item.size
                           ? 'bg-cyan-500 text-black font-bold shadow-xs'
                           : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -160,7 +160,7 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
                     <button
                       key={num}
                       onClick={() => setOptions(prev => ({ ...prev, columns: num }))}
-                      className={`px-2 py-1 rounded text-xs transition-all ${
+                      className={`px-2 py-1 rounded text-xs transition-colors ${
                         options.columns === num
                           ? 'bg-cyan-500 text-black font-bold shadow-xs'
                           : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -232,7 +232,7 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
                     <button
                       key={c.value}
                       onClick={() => setOptions(prev => ({ ...prev, fillColor: c.value }))}
-                      className={`w-5 h-5 rounded-full border transition-all ${
+                      className={`w-5 h-5 rounded-full border transition-colors ${
                         options.fillColor === c.value
                           ? 'border-cyan-400 scale-110 shadow-xs'
                           : 'border-zinc-700 opacity-70 hover:opacity-100'
@@ -368,14 +368,14 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
         {/* Footer Actions */}
         <div className="px-6 py-4 border-t border-zinc-800 flex items-center justify-between bg-zinc-950/60 font-mono">
           <div className="text-xs text-zinc-400 flex items-center gap-1.5">
-            <Sparkles size={14} className="text-cyan-400" />
+            <Sliders size={14} className="text-cyan-400" />
             <span>Ready for Illustrator, Figma, CorelDraw, and multi-layer effect workflows</span>
           </div>
 
           <div className="flex items-center gap-3">
             <button
               onClick={handleCopy}
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-all flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors flex items-center gap-1.5"
             >
               {isCopied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
               <span>{isCopied ? 'Copied SVG Markup' : 'Copy SVG Code'}</span>
@@ -383,7 +383,7 @@ export const SvgExporterModal: React.FC<SvgExporterModalProps> = ({
 
             <button
               onClick={handleDownload}
-              className="px-5 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-black shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all flex items-center gap-2 active:scale-95"
+              className="px-5 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-black shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-colors flex items-center gap-2 active:scale-95"
             >
               <Download size={14} />
               <span>Download SVG File (.svg)</span>

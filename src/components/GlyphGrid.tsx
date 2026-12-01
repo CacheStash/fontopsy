@@ -172,7 +172,7 @@ export const GlyphGrid: React.FC<GlyphGridProps> = ({
             <button
               key={key}
               onClick={() => setCategory(key)}
-              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors ${
                 category === key
                   ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-bold'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -223,7 +223,7 @@ export const GlyphGrid: React.FC<GlyphGridProps> = ({
           <div
             key={g.index}
             onClick={() => onSelectGlyph(g)}
-            className="group relative flex flex-col items-center justify-between p-2 rounded-xl bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800/80 hover:border-cyan-500/50 cursor-pointer transition-all hover:scale-105 hover:shadow-[0_4px_20px_-4px_rgba(6,182,212,0.2)]"
+            className="group relative flex flex-col items-center justify-between p-2 rounded-xl bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800/80 hover:border-cyan-500/50 cursor-pointer transition-colors hover:shadow-[0_4px_20px_-4px_rgba(6,182,212,0.2)]"
             style={{ height: 110 }}
           >
             {/* Top GID & Unicode Header */}

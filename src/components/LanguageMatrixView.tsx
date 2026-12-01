@@ -9,7 +9,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import type opentype from 'opentype.js';
 import { detectLanguageCoverage } from '../utils/languageData';
 import { classifyFontGlyphs } from '../utils/glyphClassifier';
-import { Globe, Search, CheckCircle2, Sparkles } from 'lucide-react';
+import { Globe, Search, CheckCircle2, Sliders } from 'lucide-react';
 
 interface RasterMetricTileProps {
   glyphIdx: number;
@@ -135,7 +135,7 @@ export const LanguageMatrixView: React.FC<LanguageMatrixViewProps> = ({
             {subView === 'languages' ? (
               <Globe className="text-cyan-400" size={20} />
             ) : (
-              <Sparkles className="text-amber-400" size={20} />
+              <Sliders className="text-amber-400" size={20} />
             )}
             <h3 className="font-bold text-base font-mono text-white">
               {subView === 'languages' ? (
@@ -176,7 +176,7 @@ export const LanguageMatrixView: React.FC<LanguageMatrixViewProps> = ({
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono">
           <button
             onClick={() => setSubView('languages')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
               subView === 'languages'
                 ? 'bg-cyan-950 text-cyan-300 border border-cyan-800 font-bold'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -187,13 +187,13 @@ export const LanguageMatrixView: React.FC<LanguageMatrixViewProps> = ({
           </button>
           <button
             onClick={() => setSubView('features')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
               subView === 'features'
                 ? 'bg-cyan-950 text-cyan-300 border border-cyan-800 font-bold'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            <Sparkles size={14} />
+            <Sliders size={14} />
             <span>Features ({classification.categories.length})</span>
           </button>
         </div>
@@ -246,7 +246,7 @@ export const LanguageMatrixView: React.FC<LanguageMatrixViewProps> = ({
               return (
                 <div
                   key={lang.id}
-                  className="p-5 rounded-2xl lab-card border-zinc-800 hover:border-zinc-700 transition-all flex flex-col justify-between space-y-3"
+                  className="p-5 rounded-2xl lab-card border-zinc-800 hover:border-zinc-700 transition-colors flex flex-col justify-between space-y-3"
                 >
                   {/* Card Header: Language Name & Status Badges */}
                   <div className="flex items-start justify-between gap-2 pb-2 border-b border-zinc-800/80">
@@ -373,7 +373,7 @@ export const LanguageMatrixView: React.FC<LanguageMatrixViewProps> = ({
                       return (
                         <div
                           key={gid}
-                          className="w-9 h-9 flex items-center justify-center rounded-lg bg-zinc-900 border border-zinc-800/80 hover:border-cyan-500/80 hover:bg-zinc-800 transition-all select-none group relative"
+                          className="w-9 h-9 flex items-center justify-center rounded-lg bg-zinc-900 border border-zinc-800/80 hover:border-cyan-500/80 hover:bg-zinc-800 transition-colors select-none group relative"
                           title={
                             g
                               ? `Glyph #${gid} (${g.name || 'unnamed'})${

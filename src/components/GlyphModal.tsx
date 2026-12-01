@@ -181,7 +181,7 @@ export const GlyphModal: React.FC<GlyphModalProps> = ({
             <div className="space-y-2">
               <button
                 onClick={handleCopyPath}
-                className="w-full py-2.5 px-3 rounded-xl text-xs font-mono bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 flex items-center justify-center gap-2 transition-all"
+                className="w-full py-2.5 px-3 rounded-xl text-xs font-mono bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 flex items-center justify-center gap-2 transition-colors"
               >
                 {isCopiedPath ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
                 <span>{isCopiedPath ? 'Path Copied!' : 'Copy SVG Path Data'}</span>
@@ -189,7 +189,7 @@ export const GlyphModal: React.FC<GlyphModalProps> = ({
 
               <button
                 onClick={handleDownloadSvg}
-                className="w-full py-2.5 px-3 rounded-xl text-xs font-mono bg-cyan-950 hover:bg-cyan-900 border border-cyan-700/80 text-cyan-300 flex items-center justify-center gap-2 transition-all"
+                className="w-full py-2.5 px-3 rounded-xl text-xs font-mono bg-cyan-950 hover:bg-cyan-900 border border-cyan-700/80 text-cyan-300 flex items-center justify-center gap-2 transition-colors"
               >
                 <Download size={14} />
                 <span>Download Vector SVG</span>
@@ -198,7 +198,7 @@ export const GlyphModal: React.FC<GlyphModalProps> = ({
               {glyph.char && (
                 <button
                   onClick={handleCopyChar}
-                  className="w-full py-2 px-3 rounded-xl text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-400 flex items-center justify-center gap-2 transition-all"
+                  className="w-full py-2 px-3 rounded-xl text-xs font-mono bg-zinc-900 hover:bg-zinc-800 text-zinc-400 flex items-center justify-center gap-2 transition-colors"
                 >
                   {isCopiedChar ? <Check size={14} className="text-emerald-400" /> : <Code2 size={14} />}
                   <span>{isCopiedChar ? 'Character Copied!' : 'Copy Character String'}</span>

@@ -16,7 +16,7 @@ import { getBrandConfig, applyBrandFavicon } from './utils/brand';
 import {
   Type,
   Grid,
-  Sparkles,
+  Sliders,
   Info,
   Database,
   Cpu,
@@ -224,9 +224,6 @@ export const App: React.FC = () => {
   return (
     <div className="relative min-h-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-x-hidden">
       {/* Background Gradient Blurred Orbs */}
-      <div className="grain-orb-base orb-cyan-top pointer-events-none" />
-      <div className="grain-orb-base orb-violet-bottom pointer-events-none" />
-      <div className="grain-orb-base orb-center-ambient pointer-events-none hidden md:block" />
 
       {/* Hidden File Picker Input supporting Multiple Files */}
       <input
@@ -314,7 +311,7 @@ export const App: React.FC = () => {
               <div className="flex items-center gap-1 sm:gap-2">
                 <button
                   onClick={() => setActiveTab('specimen')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'specimen'
                       ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
                       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
@@ -326,7 +323,7 @@ export const App: React.FC = () => {
 
                 <button
                   onClick={() => setActiveTab('glyphs')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'glyphs'
                       ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
                       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
@@ -338,19 +335,19 @@ export const App: React.FC = () => {
 
                 <button
                   onClick={() => setActiveTab('features')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'features'
                       ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
                       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
                   }`}
                 >
-                  <Sparkles size={15} />
+                  <Sliders size={15} />
                   <span>Features ({parsedFont.features.length})</span>
                 </button>
 
                 <button
                   onClick={() => setActiveTab('metadata')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'metadata'
                       ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
                       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
@@ -362,7 +359,7 @@ export const App: React.FC = () => {
 
                 <button
                   onClick={() => setActiveTab('tables')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'tables'
                       ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
                       : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
@@ -377,7 +374,7 @@ export const App: React.FC = () => {
               {isLocalContext && (
                 <button
                   onClick={() => setShowSvgExporter(true)}
-                  className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono text-cyan-400 hover:bg-cyan-950/60 border border-cyan-800/60 transition-all"
+                  className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono text-cyan-400 hover:bg-cyan-950/60 border border-cyan-800/60 transition-colors"
                   title="Launch Font SVG Matrix Exporter (Local Tooling Only)"
                 >
                   <FileCode size={14} />

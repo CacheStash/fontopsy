@@ -7,7 +7,7 @@ import {
   AlignJustify,
   FileText,
   RotateCcw,
-  Sparkles,
+  Sliders,
 } from 'lucide-react';
 
 interface BodyTextTesterProps {
@@ -245,7 +245,7 @@ export const BodyTextTester: React.FC<BodyTextTesterProps> = ({
                   <button
                     key={script.id}
                     onClick={() => handleSelectScript(script.id)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
                       isActive
                         ? 'bg-cyan-500 text-black shadow-xs'
                         : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
@@ -276,7 +276,7 @@ export const BodyTextTester: React.FC<BodyTextTesterProps> = ({
                   <button
                     key={preset.id}
                     onClick={() => handleSelectPreset(preset.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] transition-all ${
+                    className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
                       activePresetId === preset.id && customText === null
                         ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-bold'
                         : 'bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300'
@@ -289,7 +289,7 @@ export const BodyTextTester: React.FC<BodyTextTesterProps> = ({
             </div>
           ) : (
             <div className="flex items-center gap-2 text-zinc-400 text-xs">
-              <Sparkles size={14} className="text-cyan-400" />
+              <Sliders size={14} className="text-cyan-400" />
               <span>Authentic {activeScript.name} sample text loaded from font repertoire</span>
             </div>
           )}

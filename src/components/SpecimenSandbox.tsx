@@ -23,7 +23,7 @@ import {
   Eye,
   EyeOff,
   GripVertical,
-  Sparkles,
+  Sliders,
   Type,
   FileText,
 } from 'lucide-react';
@@ -747,7 +747,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
             <button
               key={key}
               onClick={() => setActiveTab(key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors flex items-center gap-1.5 ${
                 activeTab === key
                   ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-bold'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -756,7 +756,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
               {key === 'type_tester' && <Type size={14} />}
               {key === 'body_tester' && <FileText size={14} />}
               {key === 'waterfall' && <Layers size={14} />}
-              {key === 'language_matrix' && <Sparkles size={14} />}
+              {key === 'language_matrix' && <Sliders size={14} />}
               <span>{label}</span>
             </button>
           ))}
@@ -790,7 +790,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
             <button
               type="button"
               onClick={() => setIsLayeredMode(!isLayeredMode)}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-2 transition-all ${
+              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-2 transition-colors ${
                 isLayeredMode
                   ? 'bg-cyan-500 text-black shadow-[0_0_15px_rgba(6,182,212,0.4)]'
                   : 'bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200'
@@ -879,7 +879,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
 
           {/* MAIN INTERACTIVE DISPLAY CANVAS (WITH OVERLAY TEXTAREA & ALTERNATE POPOVER) */}
           <div
-            className="relative min-h-[300px] rounded-2xl border transition-all overflow-hidden bg-zinc-950 text-zinc-100 border-zinc-800 shadow-none"
+            className="relative min-h-[300px] rounded-2xl border transition-colors overflow-hidden bg-zinc-950 text-zinc-100 border-zinc-800 shadow-none"
           >
             <div
               ref={scrollContainerRef}
@@ -943,7 +943,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
               {/* ACCURATE VISUAL CARET */}
               {isFocused && caretCoords && (
                 <div
-                  className="absolute z-30 pointer-events-none animate-pulse bg-cyan-400"
+                  className="absolute z-30 pointer-events-none bg-cyan-400"
                   style={{
                     left: `${caretCoords.left}px`,
                     top: `${caretCoords.top}px`,
@@ -1005,7 +1005,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                           featureTag: '',
                         })
                       }
-                      className={`h-11 min-w-[44px] px-2 flex flex-col items-center justify-center rounded border transition-all ${
+                      className={`h-11 min-w-[44px] px-2 flex flex-col items-center justify-center rounded border transition-colors ${
                         !charOverrides[selectedCharIndex]
                           ? 'bg-cyan-950 text-cyan-300 border-cyan-500'
                           : 'border-zinc-700 hover:bg-zinc-800 text-zinc-300'
@@ -1033,7 +1033,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                           key={idx}
                           type="button"
                           onClick={() => applyAlternate(alt)}
-                          className={`h-11 min-w-[44px] px-2 flex flex-col items-center justify-center rounded border transition-all ${
+                          className={`h-11 min-w-[44px] px-2 flex flex-col items-center justify-center rounded border transition-colors ${
                             isSelected
                               ? 'bg-cyan-950 text-cyan-300 border-cyan-500'
                               : 'border-zinc-700 hover:bg-zinc-800 text-zinc-300'
@@ -1076,7 +1076,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsAddLayerOpen(!isAddLayerOpen)}
-                    className="px-3 py-1 rounded-lg text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-700 hover:bg-cyan-900 transition-all flex items-center gap-1.5"
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-700 hover:bg-cyan-900 transition-colors flex items-center gap-1.5"
                   >
                     <Plus size={13} />
                     <span>ADD LAYER</span>
@@ -1117,7 +1117,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                     key={layer.id}
                     onDragOver={e => e.preventDefault()}
                     onDrop={() => handleLayerDrop(idx)}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border transition-all gap-3 ${
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border transition-colors gap-3 ${
                       draggedLayerIdx === idx
                         ? 'opacity-30 border-dashed border-cyan-400'
                         : !layer.isVisible
@@ -1230,7 +1230,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
             <div className="p-5 rounded-2xl lab-card border-zinc-800 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-zinc-800 text-xs font-mono">
                 <div className="flex items-center gap-2">
-                  <Sparkles size={15} className="text-amber-400" />
+                  <Sliders size={15} className="text-amber-400" />
                   <span className="font-bold text-amber-300 tracking-wider">
                     OPENTYPE FEATURE TOGGLE DETECTOR ({detectedFeatures.length})
                   </span>
@@ -1248,7 +1248,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                       key={feat.tag}
                       type="button"
                       onClick={() => toggleFeature(feat.tag)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors flex items-center gap-1.5 ${
                         isActive
                           ? 'bg-cyan-500 text-black shadow-[0_0_12px_rgba(6,182,212,0.35)]'
                           : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'

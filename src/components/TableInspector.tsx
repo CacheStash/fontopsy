@@ -112,7 +112,7 @@ export const TableInspector: React.FC<TableInspectorProps> = ({
             <button
               key={k}
               onClick={() => setActiveTable(k)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors ${
                 activeTable === k
                   ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-bold'
                   : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200'

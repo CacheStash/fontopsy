@@ -113,8 +113,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
       {/* Full-Screen Drag-and-Drop Active Overlay */}
       {isWindowDragOver && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 border-4 border-dashed border-cyan-400 animate-pulse pointer-events-none">
-          <UploadCloud size={64} className="text-cyan-400 mb-4 animate-bounce" />
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 border-4 border-dashed border-cyan-400 pointer-events-none">
+          <UploadCloud size={64} className="text-cyan-400 mb-4" />
           <h2 className="text-2xl font-bold font-mono text-cyan-300 tracking-wider">
             RELEASE FONT(S) TO INSPECT & LAYER
           </h2>
@@ -139,7 +139,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             processFiles(e.dataTransfer.files);
           }
         }}
-        className={`w-full p-4 sm:p-5 rounded-2xl cursor-pointer transition-all duration-200 group lab-card flex flex-col sm:flex-row items-center justify-between gap-4 border-2 border-dashed ${
+        className={`w-full p-4 sm:p-5 rounded-2xl cursor-pointer transition-colors duration-200 group lab-card flex flex-col sm:flex-row items-center justify-between gap-4 border-2 border-dashed ${
           isBannerHover
             ? 'border-cyan-400 bg-cyan-950/30 shadow-[0_0_30px_rgba(6,182,212,0.25)] scale-[1.01]'
             : 'border-zinc-700/80 hover:border-cyan-500/60 hover:bg-zinc-900/60'
@@ -147,7 +147,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
       >
         {/* Left Side: Upload Icon & Title */}
         <div className="flex items-center gap-4 text-center sm:text-left">
-          <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-700/80 group-hover:border-cyan-500/60 flex items-center justify-center text-cyan-400 flex-shrink-0 transition-transform group-hover:scale-105 shadow-inner">
+          <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-700/80 group-hover:border-cyan-500/60 flex items-center justify-center text-cyan-400 flex-shrink-0 transition-transform shadow-inner">
             {isLoading ? (
               <Cpu size={24} className="animate-spin text-cyan-400" />
             ) : (
@@ -183,7 +183,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             ))}
           </div>
 
-          <div className="px-3.5 py-1.5 rounded-xl bg-cyan-500/10 group-hover:bg-cyan-500 text-cyan-400 group-hover:text-black border border-cyan-500/40 font-mono text-xs font-bold transition-all flex items-center gap-1.5">
+          <div className="px-3.5 py-1.5 rounded-xl bg-cyan-500/10 group-hover:bg-cyan-500 text-cyan-400 group-hover:text-black border border-cyan-500/40 font-mono text-xs font-bold transition-colors flex items-center gap-1.5">
             <Files size={14} />
             <span>CHOOSE FILE(S)</span>
             <ArrowUpRight size={14} />

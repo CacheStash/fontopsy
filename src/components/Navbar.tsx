@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ParsedFontResult } from '../types/font';
 import type { BrandConfig } from '../utils/brand';
-import { Upload, Sparkles, Sun, Moon, FileCode } from 'lucide-react';
+import { Upload, Sun, Moon, FileCode } from 'lucide-react';
 
 interface NavbarProps {
   parsedFont: ParsedFontResult | null;
@@ -92,19 +92,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="text-zinc-700">|</span>
             <div className="flex items-center gap-1.5">
               <span className="text-zinc-500">GLYPHS:</span>
-              <span className="text-zinc-200">{parsedFont.metadata.numGlyphs.toLocaleString()}</span>
+              <span className="text-zinc-200 tabular-nums">{parsedFont.metadata.numGlyphs.toLocaleString()}</span>
             </div>
             <span className="text-zinc-700">|</span>
             <div className="flex items-center gap-1.5">
               <span className="text-zinc-500">SIZE:</span>
-              <span className="text-zinc-200">{(parsedFont.metadata.fileSize / 1024).toFixed(1)} KB</span>
+              <span className="text-zinc-200 tabular-nums">{(parsedFont.metadata.fileSize / 1024).toFixed(1)} KB</span>
             </div>
             {parsedFont.metadata.isVariable && (
               <>
                 <span className="text-zinc-700">|</span>
                 <div className="flex items-center gap-1">
-                  <span className="px-1.5 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-700 font-bold text-[10px] animate-pulse">
-                    VARIABLE ({parsedFont.variableAxes.length} AXES)
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-medium text-[10px] tabular-nums">
+                    Variable ({parsedFont.variableAxes.length} axes)
                   </span>
                 </div>
               </>
@@ -114,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="text-zinc-700">|</span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-zinc-500">FEATURES:</span>
-                  <span className="text-amber-400 font-semibold">{parsedFont.features.length}</span>
+                  <span className="text-amber-400 font-semibold tabular-nums">{parsedFont.features.length}</span>
                 </div>
               </>
             )}
@@ -127,48 +127,48 @@ export const Navbar: React.FC<NavbarProps> = ({
           {parsedFont && isLocalMode && (
             <button
               onClick={onOpenExporter}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold bg-cyan-500 hover:bg-cyan-400 text-black shadow-[0_0_15px_rgba(6,182,212,0.35)] transition-all flex items-center gap-2 active:scale-95"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold bg-cyan-500 hover:bg-cyan-400 text-black transition-colors flex items-center gap-2 active:scale-[0.98]"
               title="Export All Font Glyphs to Single-Sheet SVG Matrix (Local Tooling Only)"
             >
-              <FileCode size={15} />
-              <span>SVG EXPORTER</span>
+              <FileCode size={15} strokeWidth={1.5} />
+              <span>SVG Exporter</span>
             </button>
           )}
 
           <button
             onClick={onOpenFilePicker}
-            className="px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-all flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-colors flex items-center gap-1.5 active:scale-[0.98]"
             title="Upload OTF, TTF, WOFF, or WOFF2 file"
           >
-            <Upload size={14} />
-            <span className="hidden sm:inline">OPEN FONT</span>
+            <Upload size={14} strokeWidth={1.5} />
+            <span className="hidden sm:inline">Open Font</span>
           </button>
 
           {/* Light / Dark Mode Invert Toggle */}
           <button
             onClick={onToggleTheme}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium border transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors flex items-center gap-1.5 active:scale-[0.98] ${
               isLightMode
-                ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200 shadow-xs'
+                ? 'bg-zinc-100 text-zinc-900 border-zinc-300 hover:bg-zinc-200'
                 : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:text-white hover:bg-zinc-700'
             }`}
             title={isLightMode ? 'Switch to Dark Mode' : 'Switch to Invert Light Mode'}
           >
             {isLightMode ? (
-              <Sun size={14} className="text-amber-600 animate-spin-slow" />
+              <Sun size={14} strokeWidth={1.5} className="text-amber-600" />
             ) : (
-              <Moon size={14} className="text-cyan-400" />
+              <Moon size={14} strokeWidth={1.5} className="text-zinc-300" />
             )}
-            <span className="hidden sm:inline font-bold">{isLightMode ? 'LIGHT' : 'DARK'}</span>
+            <span className="hidden sm:inline font-medium">{isLightMode ? 'Light' : 'Dark'}</span>
           </button>
 
           {!parsedFont && (
             <button
               onClick={onLoadSample}
-              className="px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-purple-950/80 hover:bg-purple-900 border border-purple-700 text-purple-300 transition-all flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition-colors flex items-center gap-1.5 active:scale-[0.98]"
             >
-              <Sparkles size={14} />
-              <span>SAMPLE FONT</span>
+              <FileCode size={14} strokeWidth={1.5} />
+              <span>Sample Font</span>
             </button>
           )}
         </div>

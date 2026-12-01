@@ -224,6 +224,9 @@ export const App: React.FC = () => {
   return (
     <div className="relative min-h-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-x-hidden">
       {/* Background Gradient Blurred Orbs */}
+      <div className="grain-orb-base orb-cyan-top pointer-events-none" aria-hidden="true" />
+      <div className="grain-orb-base orb-violet-bottom pointer-events-none" aria-hidden="true" />
+      <div className="grain-orb-base orb-center-ambient pointer-events-none hidden md:block" aria-hidden="true" />
 
       {/* Hidden File Picker Input supporting Multiple Files */}
       <input

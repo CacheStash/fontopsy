@@ -55,12 +55,13 @@ export const DropZone: React.FC<DropZoneProps> = ({
   // Global drag-and-drop listener across entire window
   useEffect(() => {
     const handleWindowDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       setIsWindowDragOver(true);
     };
 
     const handleWindowDragLeave = (e: DragEvent) => {
-      e.preventDefault();
+      if (!e.dataTransfer?.types.includes('Files')) return;
       if (
         e.clientX <= 0 ||
         e.clientY <= 0 ||
@@ -72,10 +73,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
     };
 
     const handleWindowDrop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       setIsWindowDragOver(false);
       setIsBannerHover(false);
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      if (e.dataTransfer.files.length > 0) {
         processFiles(e.dataTransfer.files);
       }
     };
@@ -128,17 +130,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
       <div
         onClick={() => fileInputRef.current?.click()}
         onDragOver={e => {
+          if (!e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
           setIsBannerHover(true);
         }}
         onDragLeave={() => setIsBannerHover(false)}
-        onDrop={e => {
-          e.preventDefault();
-          setIsBannerHover(false);
-          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            processFiles(e.dataTransfer.files);
-          }
-        }}
         className={`w-full p-4 sm:p-5 rounded-2xl cursor-pointer transition-colors duration-200 group lab-card flex flex-col sm:flex-row items-center justify-between gap-4 border-2 border-dashed ${
           isBannerHover
             ? 'border-cyan-400 bg-cyan-950/30 shadow-[0_0_30px_rgba(6,182,212,0.25)] scale-[1.01]'

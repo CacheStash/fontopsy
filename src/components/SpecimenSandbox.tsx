@@ -177,6 +177,7 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
   }, [loadedFonts.length]);
 
   const [draggedLayerIdx, setDraggedLayerIdx] = useState<number | null>(null);
+  const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [isAddLayerOpen, setIsAddLayerOpen] = useState(false);
 
   // Dynamic OpenType Feature Toggles (kern is default ON)
@@ -627,17 +628,18 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
     setLayers(prev => prev.map(l => (l.id === id ? { ...l, color } : l)));
   };
 
-  const handleLayerDragStart = (idx: number) => {
-    setDraggedLayerIdx(idx);
+  const resetLayerDrag = () => {
+    setDraggedLayerIdx(null);
+    setDropTargetIdx(null);
   };
 
   const handleLayerDrop = (targetIdx: number) => {
+    resetLayerDrag();
     if (draggedLayerIdx === null || draggedLayerIdx === targetIdx) return;
     const updated = [...layers];
     const item = updated.splice(draggedLayerIdx, 1)[0];
     updated.splice(targetIdx, 0, item);
     setLayers(updated);
-    setDraggedLayerIdx(null);
   };
 
   // Compute composite active OpenType features (kern is ALWAYS enabled by default)
@@ -1115,9 +1117,29 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                 {layers.map((layer, idx) => (
                   <div
                     key={layer.id}
-                    onDragOver={e => e.preventDefault()}
-                    onDrop={() => handleLayerDrop(idx)}
+                    onDragOver={e => {
+                      if (draggedLayerIdx === null) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDropTargetIdx(idx);
+                    }}
+                    onDragLeave={e => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setDropTargetIdx(prev => prev === idx ? null : prev);
+                      }
+                    }}
+                    onDrop={e => {
+                      if (draggedLayerIdx === null) return;
+                      e.preventDefault();
+                      handleLayerDrop(idx);
+                    }}
                     className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border transition-colors gap-3 ${
+                      dropTargetIdx === idx && draggedLayerIdx !== null && draggedLayerIdx !== idx
+                        ? draggedLayerIdx < idx
+                          ? 'shadow-[0_3px_0_#22d3ee]'
+                          : 'shadow-[0_-3px_0_#22d3ee]'
+                        : ''
+                    } ${
                       draggedLayerIdx === idx
                         ? 'opacity-30 border-dashed border-cyan-400'
                         : !layer.isVisible
@@ -1129,8 +1151,12 @@ export const SpecimenSandbox: React.FC<SpecimenSandboxProps> = ({
                     <div className="flex items-center gap-3">
                       <div
                         draggable
-                        onDragStart={() => handleLayerDragStart(idx)}
-                        onDragEnd={() => setDraggedLayerIdx(null)}
+                        onDragStart={e => {
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('application/x-fontopsy-layer', layer.id);
+                          setDraggedLayerIdx(idx);
+                        }}
+                        onDragEnd={resetLayerDrag}
                         className="cursor-grab active:cursor-grabbing text-zinc-500 hover:text-cyan-400 p-1"
                         title="Drag to reorder layer stack"
                       >

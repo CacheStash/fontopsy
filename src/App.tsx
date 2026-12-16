@@ -7,6 +7,7 @@ import { MetadataOverview } from './components/MetadataOverview';
 import { GlyphGrid } from './components/GlyphGrid';
 import { GlyphModal } from './components/GlyphModal';
 import { SpecimenSandbox } from './components/SpecimenSandbox';
+import { LayeredShowcaseExporter } from './components/LayeredShowcaseExporter';
 import { FeatureInspector } from './components/FeatureInspector';
 import { TableInspector } from './components/TableInspector';
 import { SvgExporterModal } from './components/SvgExporterModal';
@@ -15,6 +16,7 @@ import { checkBufferAlignmentMetric } from './utils/envValidator';
 import { getBrandConfig, applyBrandFavicon } from './utils/brand';
 import {
   Type,
+  Layers,
   Grid,
   Sliders,
   Info,
@@ -42,7 +44,7 @@ export const App: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'glyphs' | 'specimen' | 'features' | 'metadata' | 'tables'>('specimen');
+  const [activeTab, setActiveTab] = useState<'glyphs' | 'specimen' | 'layered_showcase' | 'features' | 'metadata' | 'tables'>('specimen');
 
   // Modals
   const [selectedGlyph, setSelectedGlyph] = useState<GlyphDetail | null>(null);
@@ -325,6 +327,18 @@ export const App: React.FC = () => {
                 </button>
 
                 <button
+                  onClick={() => setActiveTab('layered_showcase')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
+                    activeTab === 'layered_showcase'
+                      ? 'bg-cyan-950 text-cyan-300 border border-cyan-700/80 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
+                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                  }`}
+                >
+                  <Layers size={15} />
+                  <span>Layered Showcase</span>
+                </button>
+
+                <button
                   onClick={() => setActiveTab('glyphs')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold transition-colors flex items-center gap-2 ${
                     activeTab === 'glyphs'
@@ -409,6 +423,13 @@ export const App: React.FC = () => {
                 onSelectFontIndex={setActiveFontIndex}
                 featureSettingsCss={cssFeatureString}
                 variationSettingsCss={cssVariationString}
+              />
+            )}
+
+            {activeTab === 'layered_showcase' && (
+              <LayeredShowcaseExporter
+                loadedFonts={loadedFonts}
+                activeFontIndex={activeFontIndex}
               />
             )}
 

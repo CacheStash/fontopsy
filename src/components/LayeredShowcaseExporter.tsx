@@ -166,6 +166,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const [layers, setLayers] = useState<ShowcaseLayerConfig[]>([]);
   const [soloLayerId, setSoloLayerId] = useState<string | null>(null);
   const [hoverSoloEnabled, setHoverSoloEnabled] = useState<boolean>(true);
+  const [showAltGuides, setShowAltGuides] = useState<boolean>(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [addLayerOpen, setAddLayerOpen] = useState<boolean>(false);
@@ -224,7 +225,23 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Prioritize Regular / Base / Solid style as reference font for crisp Alternate Popout thumbnails
   const referenceFont = useMemo(() => {
+    const EFFECT_RE = /(engraved|highlight|contour|outline|extrude|shadow|inline|bevel|shade|gradient|accent|3d|drop)/i;
+    const REGULAR_RE = /\b(regular|base|solid|roman|normal|book)\b/i;
+
+    const regularMatch = loadedFonts.find((f) => {
+      const name = `${f.metadata.fullName || ''} ${f.metadata.styleName || ''} ${f.metadata.fileName || ''}`;
+      return REGULAR_RE.test(name) && !EFFECT_RE.test(name);
+    });
+    if (regularMatch) return regularMatch;
+
+    const nonEffectMatch = loadedFonts.find((f) => {
+      const name = `${f.metadata.fullName || ''} ${f.metadata.styleName || ''} ${f.metadata.fileName || ''}`;
+      return !EFFECT_RE.test(name);
+    });
+    if (nonEffectMatch) return nonEffectMatch;
+
     const firstVisible = layers.find((l) => l.visible && loadedFonts[l.fontIndex]);
     return (firstVisible ? loadedFonts[firstVisible.fontIndex] : primaryFont) || null;
   }, [layers, loadedFonts, primaryFont]);
@@ -406,8 +423,16 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const formatBadge =
     primaryMeta?.format && primaryMeta.format !== 'UNKNOWN' ? primaryMeta.format : 'OTF';
 
-  const vbMinY = -sharedMetrics.ascent - 16;
-  const vbHeight = sharedMetrics.height + 32;
+  // Stable fixed-coordinate SVG stage (1360x480) to match export 1:1 and prevent Chromium SVG tile clipping while dragging font size slider
+  const STAGE_VB_W = 1360;
+  const STAGE_VB_H = 480;
+  const liveFitFactor = useMemo(() => {
+    const maxW = STAGE_VB_W * 0.88;
+    const maxH = STAGE_VB_H * 0.82;
+    const wf = sharedMetrics.width > maxW ? maxW / sharedMetrics.width : 1;
+    const hf = sharedMetrics.height > maxH ? maxH / sharedMetrics.height : 1;
+    return Math.min(1, wf, hf);
+  }, [sharedMetrics.width, sharedMetrics.height]);
 
   return (
     <div className="space-y-5">
@@ -728,36 +753,31 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
             </div>
           </div>
 
-          {/* Flat Dotted Stage with True 1:1 Scaling + Direct Clickable Glyph Hit-Zones */}
+          {/* Flat Dotted Stage with Stable Fixed-ViewBox 1:1 Scaling + Direct Clickable Glyph Hit-Zones */}
           <div
             ref={stageRef}
             onClick={() => {
               setSelectedCharIdx(null);
               setPopoutAnchor(null);
             }}
-            className="relative w-full min-h-[380px] sm:min-h-[450px] lg:min-h-[500px] flex items-center justify-center px-6 py-10 select-none"
+            className="relative w-full h-[360px] sm:h-[440px] lg:h-[490px] flex items-center justify-center select-none overflow-hidden"
             style={{
               backgroundImage: `radial-gradient(circle, ${showcasePalette.dotColor} 1.25px, transparent 1.25px)`,
               backgroundSize: '22px 22px',
             }}
           >
-            {/* Full-Width Single Unified SVG (fixes tiny 300px cap + enables crisp per-glyph click targets!) */}
+            {/* Stable Fixed-ViewBox SVG (zero GPU tile corruption while scaling + 1:1 framing with export) */}
             <svg
-              viewBox={`0 ${vbMinY.toFixed(1)} ${sharedMetrics.width.toFixed(1)} ${vbHeight.toFixed(1)}`}
-              width={Math.round(sharedMetrics.width)}
-              height={Math.round(vbHeight)}
-              style={{
-                width: `${Math.round(sharedMetrics.width)}px`,
-                maxWidth: '94%',
-                height: 'auto',
-                maxHeight: '420px',
-              }}
-              className="overflow-visible"
+              viewBox={`0 0 ${STAGE_VB_W} ${STAGE_VB_H}`}
+              preserveAspectRatio="xMidYMid meet"
+              className="w-full h-full block"
             >
               {/* Stacked Chromatic Vector Layers (Back-to-Front) */}
               {liveBuiltLayers.map(({ layer, shaped }) => {
                 const isDimmed = soloLayerId !== null && soloLayerId !== layer.id;
-                const xOffset = (sharedMetrics.width - shaped.advanceWidth) / 2;
+                const tx = STAGE_VB_W / 2 - (shaped.advanceWidth * liveFitFactor) / 2;
+                const baselineY =
+                  STAGE_VB_H / 2 + (shaped.ascent - shaped.descent) * 0.45 * liveFitFactor;
 
                 return (
                   <g
@@ -772,7 +792,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                       <path
                         d={shaped.pathD}
                         fill={layer.color}
-                        transform={`translate(${xOffset.toFixed(2)}, 0)`}
+                        transform={`translate(${tx.toFixed(2)}, ${baselineY.toFixed(2)}) scale(${liveFitFactor.toFixed(4)})`}
                       />
                     )}
                   </g>
@@ -783,17 +803,22 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
               {interactiveSlotsLayer &&
                 interactiveSlotsLayer.shaped.slots.map((slot) => {
                   if (slot.rawText.trim() === '') return null;
-                  const xOffset =
-                    (sharedMetrics.width - interactiveSlotsLayer.shaped.advanceWidth) / 2;
-                  const rectX = xOffset + slot.x;
-                  const rectY = -sharedMetrics.ascent - 6;
-                  const rectW = Math.max(12, slot.advanceWidth);
-                  const rectH = sharedMetrics.height + 12;
+                  const layerShaped = interactiveSlotsLayer.shaped;
+                  const baseTx = STAGE_VB_W / 2 - (layerShaped.advanceWidth * liveFitFactor) / 2;
+                  const baseTy =
+                    STAGE_VB_H / 2 +
+                    (layerShaped.ascent - layerShaped.descent) * 0.45 * liveFitFactor;
+
+                  const rectX = baseTx + slot.x * liveFitFactor;
+                  const rectY = baseTy - (sharedMetrics.ascent + 6) * liveFitFactor;
+                  const rectW = Math.max(14, slot.advanceWidth * liveFitFactor);
+                  const rectH = (sharedMetrics.height + 12) * liveFitFactor;
 
                   const isSelected = selectedCharIdx === slot.charIndex;
                   const isHovered = hoveredCharIdx === slot.charIndex;
                   const hasAlts = (charAlternatesMap[slot.charIndex] || []).length > 0;
                   const hasOverride = Boolean(charOverrides[slot.charIndex]);
+                  const showGuide = showAltGuides && hasOverride;
 
                   return (
                     <g key={`hit-${slot.charIndex}`}>
@@ -815,12 +840,12 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                             ? showcasePalette.accent
                             : isHovered
                               ? 'rgba(43, 92, 255, 0.55)'
-                              : hasOverride
-                                ? 'rgba(43, 92, 255, 0.35)'
+                              : showGuide
+                                ? 'rgba(43, 92, 255, 0.4)'
                                 : 'transparent'
                         }
                         strokeWidth={isSelected ? 1.5 : 1}
-                        strokeDasharray={hasOverride && !isSelected ? '4 3' : undefined}
+                        strokeDasharray={showGuide && !isSelected && !isHovered ? '4 3' : undefined}
                         className="cursor-pointer transition-all"
                         onMouseEnter={() => setHoveredCharIdx(slot.charIndex)}
                         onMouseLeave={() =>
@@ -828,8 +853,8 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                         }
                         onClick={(e) => handleGlyphHitClick(e, slot.charIndex)}
                       />
-                      {/* Subtle alternate availability indicator dot on hover/override */}
-                      {(hasAlts || hasOverride) && (isHovered || isSelected || hasOverride) && (
+                      {/* Alternate indicator dot (only on hover/selected, or persistently when Show Alternate Guides is ON) */}
+                      {(isHovered || isSelected || showGuide) && (hasAlts || hasOverride) && (
                         <circle
                           cx={rectX + rectW / 2}
                           cy={rectY - 6}
@@ -1243,21 +1268,36 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                 )}
               </div>
 
-              <label
-                className="inline-flex items-center gap-1.5 cursor-pointer select-none"
-                style={{ color: showcasePalette.inkMuted }}
-              >
-                <input
-                  type="checkbox"
-                  checked={hoverSoloEnabled}
-                  onChange={(e) => {
-                    setHoverSoloEnabled(e.target.checked);
-                    if (!e.target.checked) setSoloLayerId(null);
-                  }}
-                  className="accent-blue-600"
-                />
-                <span>Hover card to solo-isolate layer</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label
+                  className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                  style={{ color: showcasePalette.inkMuted }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={showAltGuides}
+                    onChange={(e) => setShowAltGuides(e.target.checked)}
+                    className="accent-blue-600"
+                  />
+                  <span>Show alternate guides</span>
+                </label>
+
+                <label
+                  className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                  style={{ color: showcasePalette.inkMuted }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={hoverSoloEnabled}
+                    onChange={(e) => {
+                      setHoverSoloEnabled(e.target.checked);
+                      if (!e.target.checked) setSoloLayerId(null);
+                    }}
+                    className="accent-blue-600"
+                  />
+                  <span>Hover card to solo-isolate layer</span>
+                </label>
+              </div>
             </div>
           </div>
         </div>

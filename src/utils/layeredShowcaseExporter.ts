@@ -34,14 +34,21 @@ export interface ShowcaseExportParams {
   loadedFonts: ParsedFontResult[];
   layers: ShowcaseLayerConfig[]; // top-to-bottom (#1 = frontmost, #N = backmost)
   theme: 'light' | 'dark';
-  viewMode: 'flat' | 'exploded';
-  explodeAmount: number; // 0..1
-  fontSize: number; // px in preview reference
+  fontSize: number; // px in reference canvas
   letterSpacing: number; // px
   width: number;
   height: number;
   scale: number; // 1 or 2
   shaping: ShowcaseShapingOptions;
+}
+
+export interface ShapedGlyphSlot {
+  glyph: opentype.Glyph;
+  charIndex: number; // start character index in text
+  charLength: number; // 1 for normal char, 2+ for ligature
+  rawText: string;
+  x: number;
+  advanceWidth: number;
 }
 
 const ALLOWED_ALT_TAGS = new Set([
@@ -152,7 +159,7 @@ export function extractAlternatesForChar(
 }
 
 interface LigatureRule {
-  sequence: number[]; // glyph indices
+  sequence: number[];
   ligGlyph: number;
 }
 
@@ -212,7 +219,6 @@ function extractLigatureRules(
     });
   });
 
-  // Sort longest sequences first so e.g. 'ffi' matches before 'ff' or 'fi'
   rules.sort((a, b) => b.sequence.length - a.sequence.length);
   return rules;
 }
@@ -227,17 +233,33 @@ function findGlyphByName(font: opentype.Font, glyphName: string): opentype.Glyph
   return null;
 }
 
+export interface ShapedLayerPath {
+  pathD: string;
+  advanceWidth: number;
+  ascent: number;
+  descent: number;
+  slots: ShapedGlyphSlot[];
+}
+
 /**
- * Resolve the exact glyph sequence for a given layer font with liga/dlig + per-character overrides.
- * Matches manual alternates by glyphName first so chromatic layers stay 100% synchronized.
+ * Resolve shaped glyphs + exact X hit-box coordinates for direct on-canvas glyph selection.
  */
-export function resolveShapedGlyphs(
+export function buildLayerPathAtOrigin(
   font: opentype.Font,
   text: string,
+  fontSize: number,
+  letterSpacing: number,
   shaping: ShowcaseShapingOptions
-): opentype.Glyph[] {
+): ShapedLayerPath {
   const chars = Array.from(text || '');
-  if (chars.length === 0) return [];
+  const upm = font.unitsPerEm || 1000;
+  const scale = fontSize / upm;
+  const ascent = (font.ascender || upm * 0.8) * scale;
+  const descent = Math.abs(font.descender || upm * 0.2) * scale;
+
+  if (chars.length === 0) {
+    return { pathD: '', advanceWidth: 0, ascent, descent, slots: [] };
+  }
 
   const baseGids = chars.map((ch) => {
     try {
@@ -252,7 +274,7 @@ export function resolveShapedGlyphs(
   if (shaping.enableDlig) enabledTags.add('dlig');
   const ligRules = extractLigatureRules(font, enabledTags);
 
-  const result: opentype.Glyph[] = [];
+  const rawSlots: Array<{ glyph: opentype.Glyph; charIndex: number; charLength: number; rawText: string }> = [];
   let i = 0;
 
   while (i < chars.length) {
@@ -262,13 +284,12 @@ export function resolveShapedGlyphs(
         findGlyphByName(font, manual.glyphName) ||
         (manual.glyphIndex < font.glyphs.length ? font.glyphs.get(manual.glyphIndex) : null);
       if (matched) {
-        result.push(matched);
+        rawSlots.push({ glyph: matched, charIndex: i, charLength: 1, rawText: chars[i] });
         i += 1;
         continue;
       }
     }
 
-    // Try ligature match if none of the chars in the sequence have a manual override
     let matchedLig: opentype.Glyph | null = null;
     let matchedLen = 0;
 
@@ -296,58 +317,49 @@ export function resolveShapedGlyphs(
     }
 
     if (matchedLig && matchedLen > 0) {
-      result.push(matchedLig);
+      rawSlots.push({
+        glyph: matchedLig,
+        charIndex: i,
+        charLength: matchedLen,
+        rawText: chars.slice(i, i + matchedLen).join(''),
+      });
       i += matchedLen;
     } else {
       const g = font.glyphs.get(baseGids[i]) || font.glyphs.get(0);
-      if (g) result.push(g);
+      if (g) {
+        rawSlots.push({ glyph: g, charIndex: i, charLength: 1, rawText: chars[i] });
+      }
       i += 1;
     }
   }
 
-  return result;
-}
-
-export interface ShapedLayerPath {
-  pathD: string;
-  advanceWidth: number;
-  ascent: number;
-  descent: number;
-}
-
-/**
- * Build a single SVG path string for a layer's shaped glyphs anchored at x=0, baseline y=0.
- */
-export function buildLayerPathAtOrigin(
-  font: opentype.Font,
-  text: string,
-  fontSize: number,
-  letterSpacing: number,
-  shaping: ShowcaseShapingOptions
-): ShapedLayerPath {
-  const glyphs = resolveShapedGlyphs(font, text, shaping);
-  const upm = font.unitsPerEm || 1000;
-  const scale = fontSize / upm;
-  const ascent = (font.ascender || upm * 0.8) * scale;
-  const descent = Math.abs(font.descender || upm * 0.2) * scale;
-
   let cursorX = 0;
   const parts: string[] = [];
+  const slots: ShapedGlyphSlot[] = [];
 
-  for (let i = 0; i < glyphs.length; i++) {
-    const g = glyphs[i];
-    if (i > 0) {
-      const kern = font.getKerningValue(glyphs[i - 1], g) || 0;
+  for (let idx = 0; idx < rawSlots.length; idx++) {
+    const item = rawSlots[idx];
+    if (idx > 0) {
+      const kern = font.getKerningValue(rawSlots[idx - 1].glyph, item.glyph) || 0;
       cursorX += kern * scale + letterSpacing;
     }
+    const adv = (item.glyph.advanceWidth || upm * 0.5) * scale;
     try {
-      const p = g.getPath(cursorX, 0, fontSize);
+      const p = item.glyph.getPath(cursorX, 0, fontSize);
       const d = p.toPathData(2);
       if (d) parts.push(d);
     } catch {
       // Ignore empty glyph
     }
-    cursorX += (g.advanceWidth || upm * 0.5) * scale;
+    slots.push({
+      glyph: item.glyph,
+      charIndex: item.charIndex,
+      charLength: item.charLength,
+      rawText: item.rawText,
+      x: cursorX,
+      advanceWidth: adv,
+    });
+    cursorX += adv;
   }
 
   return {
@@ -355,11 +367,12 @@ export function buildLayerPathAtOrigin(
     advanceWidth: cursorX,
     ascent,
     descent,
+    slots,
   };
 }
 
 /**
- * Build a tightly-cropped SVG path + viewBox for a single glyph icon (used in Alternate & Glyph Pickers).
+ * Build a tightly-cropped SVG path + viewBox for a single glyph icon (Alternate & Glyph Pickers).
  */
 export function getCroppedGlyphIconData(
   font: opentype.Font | null,
@@ -398,27 +411,37 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
-/**
- * Project a 3D point (x, y, z) rotated around X axis by rotateXDeg with perspective distance D.
- */
-function project3D(x: number, y: number, z: number, rotateXDeg: number, perspective = 900) {
-  const rad = (rotateXDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  // Rotate around X axis
-  const y1 = y * cos - z * sin;
-  const z1 = y * sin + z * cos;
-  const factor = perspective / Math.max(180, perspective - z1);
-  return {
-    x: x * factor,
-    y: y1 * factor,
-    scale: factor,
-  };
+export function getShowcasePalette(theme: 'light' | 'dark') {
+  return theme === 'dark'
+    ? {
+        outerBg: '#0B0B0C',
+        cardBg: '#141416',
+        footerBg: '#0E0E10',
+        pillBg: '#1B1B1F',
+        rule: '#32323A',
+        ink: '#F2F2F2',
+        inkMuted: '#8B8B94',
+        accent: '#3B6BFF',
+        dotColor: 'rgba(255,255,255,0.16)',
+        eyeStroke: '#8B8B94',
+      }
+    : {
+        outerBg: '#F4F3EE',
+        cardBg: '#FFFFFF',
+        footerBg: '#EAE8E0',
+        pillBg: '#FFFFFF',
+        rule: '#C9C6BC',
+        ink: '#0D0D0D',
+        inkMuted: '#686762',
+        accent: '#2B5CFF',
+        dotColor: 'rgba(17,17,16,0.16)',
+        eyeStroke: '#686762',
+      };
 }
 
 /**
  * Generate a 100% standalone, crisp SVG matching the exact Subqi Layered Showcase UI card
- * (Header bar, Dotted stage with optional 3D perspective, Stacked vector layers, Bottom #1..#N cards).
+ * (Header bar with right-side Swiss technical pills, Dotted stage, Stacked vector layers, Darker Footer #1..#N cards).
  */
 export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   const {
@@ -427,8 +450,6 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     loadedFonts,
     layers,
     theme,
-    viewMode,
-    explodeAmount,
     fontSize,
     letterSpacing,
     width,
@@ -436,32 +457,7 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     shaping,
   } = params;
 
-  const isDark = theme === 'dark';
-  const palette = isDark
-    ? {
-        outerBg: '#0B0B0C',
-        cardBg: '#141416',
-        footerBg: '#111113',
-        pillBg: '#19191C',
-        rule: '#26262A',
-        ink: '#F2F2F2',
-        inkMuted: '#8B8B94',
-        accent: '#3B6BFF',
-        dotColor: 'rgba(255,255,255,0.16)',
-        eyeStroke: '#8B8B94',
-      }
-    : {
-        outerBg: '#F5F4F0',
-        cardBg: '#FFFFFF',
-        footerBg: '#F4F3EE',
-        pillBg: '#FFFFFF',
-        rule: '#E4E2DC',
-        ink: '#0D0D0D',
-        inkMuted: '#72716C',
-        accent: '#2B5CFF',
-        dotColor: 'rgba(17,17,16,0.16)',
-        eyeStroke: '#72716C',
-      };
+  const palette = getShowcasePalette(theme);
 
   const pad = Math.round(Math.min(width, height) * 0.032);
   const cardX = pad;
@@ -469,8 +465,8 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   const cardW = width - pad * 2;
   const cardH = height - pad * 2;
 
-  const headerH = Math.max(76, Math.round(cardH * 0.125));
-  const footerH = Math.max(106, Math.round(cardH * 0.175));
+  const headerH = Math.max(82, Math.round(cardH * 0.125));
+  const footerH = Math.max(112, Math.round(cardH * 0.175));
   const stageY = cardY + headerH;
   const stageH = Math.max(160, cardH - headerH - footerH);
   const stageCx = cardX + cardW / 2;
@@ -479,13 +475,7 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   const activeLayers = layers.filter((l) => l.visible && loadedFonts[l.fontIndex]);
   const renderOrder = [...activeLayers].reverse(); // back-to-front
 
-  const rawExplode = viewMode === 'exploded' ? Math.max(0, Math.min(1, explodeAmount)) : 0;
-  const eased = rawExplode * rawExplode * (3 - 2 * rawExplode);
-  const rotateX = eased * 44;
-
-  // Build vector paths for each visible layer
   const sampleText = text.trim() ? text : title || 'Layered';
-  // Scale fontSize proportionally to stage width relative to 1360px reference
   const stageScale = Math.min(cardW / 1360, stageH / 480);
   const scaledFontSize = Math.max(24, fontSize * Math.max(0.55, stageScale));
   const scaledLetterSpacing = letterSpacing * Math.max(0.55, stageScale);
@@ -494,71 +484,28 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     const f = loadedFonts[layer.fontIndex]?.font;
     const shaped = f
       ? buildLayerPathAtOrigin(f, sampleText, scaledFontSize, scaledLetterSpacing, shaping)
-      : { pathD: '', advanceWidth: 0, ascent: scaledFontSize * 0.75, descent: scaledFontSize * 0.2 };
+      : { pathD: '', advanceWidth: 0, ascent: scaledFontSize * 0.75, descent: scaledFontSize * 0.2, slots: [] };
     return { layer, shaped };
   });
 
-  // Auto-fit if text overflows card width
   const maxAdvance = Math.max(1, ...builtLayers.map((b) => b.shaped.advanceWidth));
-  const maxAllowedW = cardW * 0.86;
+  const maxAllowedW = cardW * 0.88;
   const fitFactor = maxAdvance > maxAllowedW ? maxAllowedW / maxAdvance : 1;
 
-  // Compute dot grid SVG elements (flat pattern or 3D perspective dots)
-  let dotGridSvg = '';
-  if (eased < 0.01) {
-    dotGridSvg = `
-      <defs>
-        <pattern id="bt-dots" width="22" height="22" patternUnits="userSpaceOnUse">
-          <circle cx="11" cy="11" r="1.25" fill="${palette.dotColor}" />
-        </pattern>
-      </defs>
-      <rect x="${cardX}" y="${stageY}" width="${cardW}" height="${stageH}" fill="url(#bt-dots)" />
-    `;
-  } else {
-    const dotStep = 26;
-    const cols = Math.ceil((cardW * 1.4) / dotStep);
-    const rows = Math.ceil((stageH * 1.7) / dotStep);
-    const zFloor = -eased * 95;
-    const dots: string[] = [];
-    for (let r = -Math.floor(rows / 2); r <= Math.floor(rows / 2); r++) {
-      for (let c = -Math.floor(cols / 2); c <= Math.floor(cols / 2); c++) {
-        const pt = project3D(c * dotStep, r * dotStep, zFloor, rotateX, 900);
-        const sx = stageCx + pt.x;
-        const sy = stageCy + pt.y;
-        if (sx >= cardX - 4 && sx <= cardX + cardW + 4 && sy >= stageY - 4 && sy <= stageY + stageH + 4) {
-          dots.push(
-            `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(1.25 * pt.scale).toFixed(2)}" fill="${palette.dotColor}" />`
-          );
-        }
-      }
-    }
-    dotGridSvg = `<g>${dots.join('')}</g>`;
-  }
-
-  // Build stacked layers SVG (with 3D explode vertical + depth scale projection)
-  const layerCount = Math.max(1, builtLayers.length);
-  const mid = (layerCount - 1) / 2;
-  const verticalStep = eased * (layerCount >= 5 ? 26 : layerCount >= 3 ? 32 : 38) * Math.max(0.65, stageScale);
-  const depthStep = eased * 28 * Math.max(0.65, stageScale);
-
   const layersSvg = builtLayers
-    .map(({ layer, shaped }, rIdx) => {
+    .map(({ layer, shaped }) => {
       if (!shaped.pathD) return '';
-      const depth = rIdx - mid;
-      const ty = -depth * verticalStep;
-      const tz = depth * depthStep;
-      const proj = project3D(0, ty, tz, rotateX, 900);
-      const sx = fitFactor * proj.scale;
-      const sy = fitFactor * proj.scale * Math.cos((rotateX * Math.PI) / 180);
+      const sx = fitFactor;
+      const sy = fitFactor;
       const tx = stageCx - (shaped.advanceWidth * sx) / 2;
       const baselineOffset = (shaped.ascent - shaped.descent) * 0.45 * sy;
-      const finalY = stageCy + proj.y + baselineOffset;
+      const finalY = stageCy + baselineOffset;
 
       return `<path d="${shaped.pathD}" fill="${escapeXml(layer.color)}" transform="translate(${tx.toFixed(2)}, ${finalY.toFixed(2)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})" />`;
     })
     .join('\n');
 
-  // Build bottom legend cards (#1..#N)
+  // Bottom legend cards (#1..#N)
   const legendCount = Math.max(1, layers.length);
   const footerPadX = Math.round(cardW * 0.018);
   const footerPadY = Math.round(footerH * 0.16);
@@ -593,18 +540,42 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     })
     .join('\n');
 
+  // Top-right Swiss technical specimen pills (matching the 3 badges in user's layout)
   const displayTitle = title.trim() || 'Layered Typeface';
   const activeCount = layers.filter((l) => l.visible).length;
+  const primaryMeta = loadedFonts[layers[0]?.fontIndex ?? 0]?.metadata;
+  const formatBadge = primaryMeta?.format && primaryMeta.format !== 'UNKNOWN' ? primaryMeta.format : 'OTF';
+  const pillH = 30;
+  const pillY = cardY + Math.round((headerH - pillH) / 2);
+  const pillGap = 8;
+  const p3W = 86;
+  const p2W = 114;
+  const p1W = 94;
+  const p3X = cardX + cardW - 26 - p3W;
+  const p2X = p3X - pillGap - p2W;
+  const p1X = p2X - pillGap - p1W;
+
+  const headerPillsSvg = `
+    <g font-family="'JetBrains Mono', monospace" font-size="10.5" letter-spacing="1.2" text-anchor="middle">
+      <rect x="${p1X}" y="${pillY}" width="${p1W}" height="${pillH}" fill="${palette.outerBg}" stroke="${palette.rule}" stroke-width="1" />
+      <text x="${p1X + p1W / 2}" y="${pillY + 19}" fill="${palette.inkMuted}" font-weight="500">${escapeXml(formatBadge)} · SPEC</text>
+
+      <rect x="${p2X}" y="${pillY}" width="${p2W}" height="${pillH}" fill="${palette.pillBg}" stroke="${palette.rule}" stroke-width="1" />
+      <text x="${p2X + p2W / 2}" y="${pillY + 19}" fill="${palette.ink}" font-weight="500">${activeCount} ${activeCount === 1 ? 'LAYER' : 'LAYERS'}</text>
+
+      <rect x="${p3X}" y="${pillY}" width="${p3W}" height="${pillH}" fill="${palette.accent}" stroke="${palette.accent}" stroke-width="1" />
+      <text x="${p3X + p3W / 2}" y="${pillY + 19}" fill="#FFFFFF" font-weight="600">CHROMATIC</text>
+    </g>
+  `;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <rect x="0" y="0" width="${width}" height="${height}" fill="${palette.outerBg}" />
 
-  <!-- Main Showcase Card -->
-  <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" fill="${palette.cardBg}" stroke="${palette.rule}" stroke-width="1" />
+  <!-- Main Showcase Card with crisp 1px hairline border -->
+  <rect x="${cardX + 0.5}" y="${cardY + 0.5}" width="${cardW - 1}" height="${cardH - 1}" fill="${palette.cardBg}" stroke="${palette.rule}" stroke-width="1" />
 
   <!-- Header Section -->
-  <line x1="${cardX}" y1="${stageY}" x2="${cardX + cardW}" y2="${stageY}" stroke="${palette.rule}" stroke-width="1" />
   <g transform="translate(${cardX + 26}, ${cardY + headerH / 2 - 12})" fill="none" stroke="${palette.accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="9 2 17 6 9 10 1 6 9 2" />
     <polyline points="1 10 9 14 17 10" />
@@ -612,21 +583,26 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   </g>
   <text x="${cardX + 54}" y="${cardY + headerH / 2 - 8}" fill="${palette.accent}" font-family="'JetBrains Mono', monospace" font-size="10.5" letter-spacing="2.2" font-weight="600">${activeCount} REGISTERED CHROMATIC CUTS ACTIVE</text>
   <text x="${cardX + 54}" y="${cardY + headerH / 2 + 20}" fill="${palette.ink}" font-family="'Inter', system-ui, sans-serif" font-size="28" font-weight="600" letter-spacing="-0.6">${escapeXml(displayTitle)} <tspan fill="${palette.accent}" font-family="'Instrument Serif', Georgia, serif" font-style="italic" font-weight="400">Layered</tspan></text>
+  ${headerPillsSvg}
+  <line x1="${cardX}" y1="${stageY + 0.5}" x2="${cardX + cardW}" y2="${stageY + 0.5}" stroke="${palette.rule}" stroke-width="1" />
 
   <!-- Stage (Clipped) -->
   <defs>
+    <pattern id="bt-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1.25" fill="${palette.dotColor}" />
+    </pattern>
     <clipPath id="stage-clip">
       <rect x="${cardX + 1}" y="${stageY + 1}" width="${cardW - 2}" height="${stageH - 2}" />
     </clipPath>
   </defs>
   <g clip-path="url(#stage-clip)">
-    ${dotGridSvg}
+    <rect x="${cardX}" y="${stageY}" width="${cardW}" height="${stageH}" fill="url(#bt-dots)" />
     ${layersSvg}
   </g>
 
-  <!-- Footer Layer Legend -->
-  <rect x="${cardX + 1}" y="${footerY}" width="${cardW - 2}" height="${footerH - 1}" fill="${palette.footerBg}" />
-  <line x1="${cardX}" y1="${footerY}" x2="${cardX + cardW}" y2="${footerY}" stroke="${palette.rule}" stroke-width="1" />
+  <!-- Footer Layer Legend (Darker subtle contrast + crisp 1px top divider) -->
+  <rect x="${cardX + 1}" y="${footerY + 1}" width="${cardW - 2}" height="${footerH - 2}" fill="${palette.footerBg}" />
+  <line x1="${cardX}" y1="${footerY + 0.5}" x2="${cardX + cardW}" y2="${footerY + 0.5}" stroke="${palette.rule}" stroke-width="1" />
   ${legendCardsSvg}
 </svg>`;
 }
@@ -649,12 +625,12 @@ export async function exportLayeredShowcase(
   format: 'svg' | 'png' | 'webp',
   params: ShowcaseExportParams
 ): Promise<void> {
-  const safeBase = (params.title || 'layered-showcase')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'layered-showcase';
-  const modeTag = params.viewMode === 'exploded' ? 'exploded' : 'flat';
-  const filename = `${safeBase}_Layered_${modeTag}_${params.theme}_${params.width}x${params.height}.${format}`;
+  const safeBase =
+    (params.title || 'layered-showcase')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'layered-showcase';
+  const filename = `${safeBase}_Layered_${params.theme}_${params.width}x${params.height}.${format}`;
 
   const svgString = buildShowcaseSvgString(params);
 
@@ -664,7 +640,6 @@ export async function exportLayeredShowcase(
     return;
   }
 
-  // Rasterize SVG onto high-resolution offscreen canvas for crisp PNG / WebP export
   const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   const svgUrl = URL.createObjectURL(svgBlob);
 

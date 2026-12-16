@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ParsedFontResult } from '../types/font';
 import {
   buildLayerPathAtOrigin,
   exportLayeredShowcase,
   extractAlternatesForChar,
   getCroppedGlyphIconData,
+  getShowcasePalette,
   type CharAlternateOverride,
   type ShowcaseLayerConfig,
 } from '../utils/layeredShowcaseExporter';
@@ -70,11 +71,7 @@ const CroppedGlyphIcon: React.FC<{
   );
 
   if (!iconData) {
-    return (
-      <span className="text-[10px] font-mono opacity-40">
-        #{glyphIndex}
-      </span>
-    );
+    return <span className="text-[10px] font-mono opacity-40">#{glyphIndex}</span>;
   }
 
   return (
@@ -89,22 +86,49 @@ const CroppedGlyphIcon: React.FC<{
   );
 });
 
-function cleanLayerLabel(fontRes: ParsedFontResult): string {
-  const full = fontRes.metadata.fullName?.trim();
-  if (full) return full;
-  const fam = fontRes.metadata.familyName?.trim() || 'Layer';
-  const style = fontRes.metadata.styleName?.trim();
-  return style ? `${fam} ${style}` : fam;
-}
-
 function deriveBaseTitle(loadedFonts: ParsedFontResult[]): string {
   const first = loadedFonts[0];
   if (!first) return 'Layered Typeface';
   const fam = (first.metadata.familyName || first.metadata.fullName || 'Layered Typeface')
-    .replace(/\b(regular|bold|italic|outline|extrude|shadow|inner|highlight|contour|gradient|engraved|layer|base)\b/gi, '')
+    .replace(
+      /\b(regular|bold|italic|outline|extrude|shadow|inner|highlight|contour|gradient|engraved|layer|base|solid|inline|bevel|fill|shade|drop|3d)\b/gi,
+      ''
+    )
+    .replace(/[-_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return fam || first.metadata.familyName || 'Layered Typeface';
+}
+
+/**
+ * Extract ONLY the style name (without repeating the base font family name)
+ * so bottom legend cards stay crisp and never truncate into "Rotten Banquet...".
+ */
+function cleanStyleOnlyLabel(fontRes: ParsedFontResult, baseTitle: string): string {
+  const rawFull = (
+    fontRes.metadata.fullName ||
+    `${fontRes.metadata.familyName || ''} ${fontRes.metadata.styleName || ''}` ||
+    fontRes.metadata.fileName.replace(/\.[^/.]+$/, '')
+  )
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const escapedBase = baseTitle
+    .trim()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\s+/g, '[\\s_-]+');
+
+  let stripped = rawFull;
+  if (escapedBase) {
+    stripped = rawFull.replace(new RegExp(`^${escapedBase}[\\s_-]*`, 'i'), '').trim();
+  }
+
+  if (!stripped) {
+    const sub = (fontRes.metadata.styleName || '').trim();
+    return sub || 'Regular';
+  }
+  return stripped;
 }
 
 export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = ({
@@ -114,22 +138,23 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const primaryFont = loadedFonts[activeFontIndex] || loadedFonts[0] || null;
 
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [viewMode, setViewMode] = useState<'flat' | 'exploded'>('flat');
-  const [explodeAmount, setExplodeAmount] = useState<number>(1);
   const [title, setTitle] = useState<string>(() => deriveBaseTitle(loadedFonts));
   const [text, setText] = useState<string>(() => deriveBaseTitle(loadedFonts));
-  const [fontSize, setFontSize] = useState<number>(126);
+  const [fontSize, setFontSize] = useState<number>(156);
   const [letterSpacing, setLetterSpacing] = useState<number>(0);
 
-  // OpenType Toggles (only liga & dlig as requested; alternates are picked manually per character)
+  // OpenType Toggles (only liga & dlig; alternates are selected manually per glyph)
   const [enableLiga, setEnableLiga] = useState<boolean>(true);
   const [enableDlig, setEnableDlig] = useState<boolean>(false);
 
-  // Per-character singular alternate overrides
+  // Per-glyph singular alternate overrides & floating popout state
   const [charOverrides, setCharOverrides] = useState<Record<number, CharAlternateOverride>>({});
   const [selectedCharIdx, setSelectedCharIdx] = useState<number | null>(null);
+  const [hoveredCharIdx, setHoveredCharIdx] = useState<number | null>(null);
+  const [popoutAnchor, setPopoutAnchor] = useState<{ xPct: number; yPx: number } | null>(null);
   const [showAllGlyphsInPicker, setShowAllGlyphsInPicker] = useState<boolean>(false);
   const [glyphSearch, setGlyphSearch] = useState<string>('');
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   // Export dimensions
   const [exportWidth, setExportWidth] = useState<number>(1600);
@@ -145,7 +170,6 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [addLayerOpen, setAddLayerOpen] = useState<boolean>(false);
 
-  // Re-initialize layers & title whenever dropped fonts change
   const fontSignature = useMemo(
     () => loadedFonts.map((f) => `${f.metadata.fileName}:${f.metadata.numGlyphs}`).join('|'),
     [loadedFonts]
@@ -157,19 +181,19 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     setText(baseTitle);
     setCharOverrides({});
     setSelectedCharIdx(null);
+    setPopoutAnchor(null);
 
     const palette = theme === 'dark' ? DARK_DEFAULT_COLORS : LIGHT_DEFAULT_COLORS;
     const initialLayers: ShowcaseLayerConfig[] = loadedFonts.map((f, idx) => ({
       id: `showcase-layer-${idx}-${f.metadata.fileName}`,
       fontIndex: idx,
-      label: cleanLayerLabel(f),
+      label: cleanStyleOnlyLabel(f, baseTitle),
       color: palette[idx % palette.length],
       visible: true,
     }));
     setLayers(initialLayers);
   }, [fontSignature]);
 
-  // Keep charOverrides pruned if text gets shorter
   useEffect(() => {
     const len = Array.from(text).length;
     setCharOverrides((prev) => {
@@ -184,10 +208,22 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     });
     if (selectedCharIdx !== null && selectedCharIdx >= len) {
       setSelectedCharIdx(null);
+      setPopoutAnchor(null);
     }
   }, [text]);
 
-  // Reference font for alternate lookup (first visible layer or active font)
+  // Close popout on Escape key
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedCharIdx(null);
+        setPopoutAnchor(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const referenceFont = useMemo(() => {
     const firstVisible = layers.find((l) => l.visible && loadedFonts[l.fontIndex]);
     return (firstVisible ? loadedFonts[firstVisible.fontIndex] : primaryFont) || null;
@@ -195,7 +231,6 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
 
   const chars = useMemo(() => Array.from(text), [text]);
 
-  // Map which character positions have available GSUB alternates
   const charAlternatesMap = useMemo(() => {
     const map: Record<number, ReturnType<typeof extractAlternatesForChar>> = {};
     if (!referenceFont?.font) return map;
@@ -210,7 +245,6 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     return charAlternatesMap[selectedCharIdx] || [];
   }, [selectedCharIdx, charAlternatesMap]);
 
-  // Filtered full-glyph list when user opens "All Glyphs" inside the picker
   const filteredAllGlyphs = useMemo(() => {
     if (!showAllGlyphsInPicker || !referenceFont) return [];
     const q = glyphSearch.trim().toLowerCase();
@@ -233,7 +267,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     [enableLiga, enableDlig, charOverrides]
   );
 
-  // Build vector SVG paths for live preview (reverse order = back-to-front)
+  // Build vector paths for live preview (back-to-front)
   const renderLayers = useMemo(() => [...layers].reverse(), [layers]);
   const sampleText = text.trim() ? text : title || 'Layered';
 
@@ -242,10 +276,26 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
       const f = loadedFonts[layer.fontIndex]?.font;
       const shaped = f
         ? buildLayerPathAtOrigin(f, sampleText, fontSize, letterSpacing, shapingOptions)
-        : { pathD: '', advanceWidth: 0, ascent: fontSize * 0.75, descent: fontSize * 0.2 };
+        : {
+            pathD: '',
+            advanceWidth: 0,
+            ascent: fontSize * 0.75,
+            descent: fontSize * 0.2,
+            slots: [],
+          };
       return { layer, shaped };
     });
   }, [renderLayers, loadedFonts, sampleText, fontSize, letterSpacing, shapingOptions]);
+
+  // Pick the frontmost visible layer's slots for clickable glyph hit-zones
+  const interactiveSlotsLayer = useMemo(() => {
+    for (let i = liveBuiltLayers.length - 1; i >= 0; i--) {
+      if (liveBuiltLayers[i].layer.visible && liveBuiltLayers[i].shaped.slots.length > 0) {
+        return liveBuiltLayers[i];
+      }
+    }
+    return liveBuiltLayers[liveBuiltLayers.length - 1] || null;
+  }, [liveBuiltLayers]);
 
   const sharedMetrics = useMemo(() => {
     const maxWidth = Math.max(80, ...liveBuiltLayers.map((b) => b.shaped.advanceWidth));
@@ -259,40 +309,8 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     };
   }, [liveBuiltLayers, fontSize]);
 
-  // 3D Explode geometry (exact 1:1 with Subqi FontDetailSmartShowcase)
-  const rawExplode = viewMode === 'exploded' || soloLayerId !== null ? explodeAmount : 0;
-  const eased = rawExplode * rawExplode * (3 - 2 * rawExplode);
-  const rotateX = Number((eased * 44).toFixed(2));
-  const layerCount = Math.max(1, renderLayers.length);
-  const mid = (layerCount - 1) / 2;
-  const verticalStepPx = eased * (layerCount >= 5 ? 26 : layerCount >= 3 ? 32 : 38);
-  const depthStepPx = eased * 28;
-
-  // Exact Subqi Light & Dark Showcase Palette
   const isDark = theme === 'dark';
-  const showcasePalette = isDark
-    ? {
-        outerBg: '#0B0B0C',
-        cardBg: '#141416',
-        footerBg: '#111113',
-        pillBg: '#19191C',
-        rule: '#26262A',
-        ink: '#F2F2F2',
-        inkMuted: '#8B8B94',
-        accent: '#3B6BFF',
-        dotColor: 'rgba(255,255,255,0.16)',
-      }
-    : {
-        outerBg: '#F5F4F0',
-        cardBg: '#FFFFFF',
-        footerBg: '#F4F3EE',
-        pillBg: '#FFFFFF',
-        rule: '#E4E2DC',
-        ink: '#0D0D0D',
-        inkMuted: '#72716C',
-        accent: '#2B5CFF',
-        dotColor: 'rgba(17,17,16,0.16)',
-      };
+  const showcasePalette = useMemo(() => getShowcasePalette(theme), [theme]);
 
   const applyThemePalette = (targetTheme: 'light' | 'dark') => {
     setTheme(targetTheme);
@@ -323,7 +341,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
       {
         id: `showcase-layer-${Date.now()}-${fontIdx}`,
         fontIndex: fontIdx,
-        label: cleanLayerLabel(f),
+        label: cleanStyleOnlyLabel(f, title || deriveBaseTitle(loadedFonts)),
         color: pal[prev.length % pal.length],
         visible: true,
       },
@@ -342,8 +360,6 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
         loadedFonts,
         layers,
         theme,
-        viewMode,
-        explodeAmount,
         fontSize,
         letterSpacing,
         width: Math.max(400, Math.min(4096, exportWidth || 1600)),
@@ -359,13 +375,45 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     }
   };
 
+  const handleGlyphHitClick = (
+    e: React.MouseEvent<SVGRectElement>,
+    charIndex: number
+  ) => {
+    e.stopPropagation();
+    if (selectedCharIdx === charIndex) {
+      setSelectedCharIdx(null);
+      setPopoutAnchor(null);
+      return;
+    }
+    setSelectedCharIdx(charIndex);
+    setShowAllGlyphsInPicker(false);
+    setGlyphSearch('');
+
+    if (stageRef.current) {
+      const stageRect = stageRef.current.getBoundingClientRect();
+      const targetRect = e.currentTarget.getBoundingClientRect();
+      const centerX = targetRect.left + targetRect.width / 2 - stageRect.left;
+      const xPct = Math.max(12, Math.min(88, (centerX / Math.max(1, stageRect.width)) * 100));
+      const yPx = Math.max(16, targetRect.bottom - stageRect.top + 10);
+      setPopoutAnchor({ xPct, yPx });
+    } else {
+      setPopoutAnchor({ xPct: 50, yPx: 260 });
+    }
+  };
+
   const activeCutsCount = layers.filter((l) => l.visible).length;
+  const primaryMeta = loadedFonts[layers[0]?.fontIndex ?? 0]?.metadata;
+  const formatBadge =
+    primaryMeta?.format && primaryMeta.format !== 'UNKNOWN' ? primaryMeta.format : 'OTF';
+
+  const vbMinY = -sharedMetrics.ascent - 16;
+  const vbHeight = sharedMetrics.height + 32;
 
   return (
     <div className="space-y-5">
       {/* Studio Control Bar */}
       <div className="lab-card rounded-2xl p-4 sm:p-5 space-y-4">
-        {/* Row 1: Title, Theme, OpenType (liga/dlig), Export Size & Export Buttons */}
+        {/* Row 1: Studio Header, Theme, OpenType (liga/dlig), Export Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2 pr-2 border-r border-zinc-800">
@@ -454,15 +502,30 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                 }`}
               >
                 {fmt === 'svg' ? <Download size={13} /> : <ImageIcon size={13} />}
-                <span>{exportingFormat === fmt ? `Exporting ${fmt}...` : `Export ${fmt.toUpperCase()}`}</span>
+                <span>
+                  {exportingFormat === fmt ? `Exporting ${fmt}...` : `Export ${fmt.toUpperCase()}`}
+                </span>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Row 2: Header Title, Typography Sliders, Export Dimensions */}
+        {/* Row 2: Specimen Text, Header Title, Font Size, Tracking, Export Dimensions */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-zinc-800/80 items-end">
           <div className="md:col-span-3 space-y-1">
+            <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              Specimen Text
+            </label>
+            <input
+              type="text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Type specimen..."
+              className="w-full h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-2 space-y-1">
             <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
               Header Font Title
             </label>
@@ -482,18 +545,18 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
             </div>
             <input
               type="range"
-              min={42}
-              max={220}
+              min={48}
+              max={280}
               value={fontSize}
               onChange={(e) => setFontSize(Number(e.target.value))}
               className="w-full accent-cyan-400 cursor-pointer"
             />
           </div>
 
-          <div className="md:col-span-2 space-y-1">
+          <div className="md:col-span-1 space-y-1">
             <div className="flex justify-between text-[10px] font-mono text-zinc-400">
-              <span>TRACKING</span>
-              <span className="text-cyan-400">{letterSpacing}px</span>
+              <span>TRACK</span>
+              <span className="text-cyan-400">{letterSpacing}</span>
             </div>
             <input
               type="range"
@@ -505,9 +568,9 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
             />
           </div>
 
-          <div className="md:col-span-5 space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-zinc-400">
-              <span>EXPORT DIMENSIONS (PX)</span>
+          <div className="md:col-span-4 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-zinc-400">
+              <span>EXPORT SIZE</span>
               <div className="flex flex-wrap items-center gap-1">
                 {SIZE_PRESETS.map((p) => (
                   <button
@@ -517,7 +580,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                       setExportWidth(p.w);
                       setExportHeight(p.h);
                     }}
-                    className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer transition-colors ${
+                    className={`px-1.5 py-0.5 rounded border text-[9px] cursor-pointer transition-colors ${
                       exportWidth === p.w && exportHeight === p.h
                         ? 'border-cyan-500 text-cyan-300 bg-cyan-950/60'
                         : 'border-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -528,14 +591,14 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                 ))}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <input
                 type="number"
                 min={400}
                 max={4096}
                 value={exportWidth}
                 onChange={(e) => setExportWidth(Number(e.target.value))}
-                className="w-24 h-9 px-2.5 rounded-lg bg-zinc-900 border border-zinc-800 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
+                className="w-20 h-9 px-2 rounded-lg bg-zinc-900 border border-zinc-800 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
                 aria-label="Export width"
               />
               <span className="text-xs font-mono text-zinc-500">×</span>
@@ -545,285 +608,60 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                 max={4096}
                 value={exportHeight}
                 onChange={(e) => setExportHeight(Number(e.target.value))}
-                className="w-24 h-9 px-2.5 rounded-lg bg-zinc-900 border border-zinc-800 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
+                className="w-20 h-9 px-2 rounded-lg bg-zinc-900 border border-zinc-800 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
                 aria-label="Export height"
               />
               <select
                 value={exportScale}
                 onChange={(e) => setExportScale(Number(e.target.value))}
-                className="h-9 px-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-200 outline-none cursor-pointer"
+                className="h-9 px-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-200 outline-none cursor-pointer"
                 title="Raster Export Resolution Scale"
               >
                 <option value={1}>1x</option>
                 <option value={2}>2x HiDPI</option>
               </select>
-              {viewMode === 'exploded' && (
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <span className="text-[10px] font-mono text-zinc-400">3D</span>
-                  <input
-                    type="range"
-                    min={0.2}
-                    max={1}
-                    step={0.05}
-                    value={explodeAmount}
-                    onChange={(e) => setExplodeAmount(Number(e.target.value))}
-                    className="w-20 accent-cyan-400 cursor-pointer"
-                  />
-                </div>
-              )}
             </div>
           </div>
         </div>
 
-        {/* Row 3: Interactive Character Strip for Singular Alternate & Cropped Glyph Selection */}
-        <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-              <Sparkles size={13} className="text-cyan-400" />
-              <span>
-                Click any character below to pick a <strong className="text-zinc-200">singular alternate</strong> or cropped glyph icon:
-              </span>
-            </div>
-            {Object.keys(charOverrides).length > 0 && (
-              <button
-                type="button"
-                onClick={() => setCharOverrides({})}
-                className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-400 hover:text-amber-300 cursor-pointer"
-              >
-                <RotateCcw size={11} /> Reset All Alternates ({Object.keys(charOverrides).length})
-              </button>
-            )}
+        {/* Helper Hint + Reset Alternates */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/60 text-[11px] font-mono text-zinc-400">
+          <div className="flex items-center gap-2">
+            <Sparkles size={13} className="text-cyan-400 shrink-0" />
+            <span>
+              Click any letter <strong className="text-zinc-200">directly on the preview canvas</strong> to open the Alternate &amp; Cropped Glyph popout (just like TypeTester).
+            </span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {chars.map((ch, idx) => {
-              const hasAlts = (charAlternatesMap[idx] || []).length > 0;
-              const override = charOverrides[idx];
-              const isSelected = selectedCharIdx === idx;
-              const baseGid = referenceFont?.font ? referenceFont.font.charToGlyphIndex(ch) : 0;
-              const displayGid = override ? override.glyphIndex : baseGid;
-
-              return (
-                <button
-                  key={`${idx}-${ch}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedCharIdx(isSelected ? null : idx);
-                    setShowAllGlyphsInPicker(false);
-                    setGlyphSearch('');
-                  }}
-                  className={`relative min-w-[40px] h-11 px-2 rounded-lg border flex flex-col items-center justify-center transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-cyan-400 bg-cyan-950/80 text-cyan-200 ring-1 ring-cyan-400/50'
-                      : override
-                        ? 'border-blue-500/80 bg-blue-950/50 text-blue-200'
-                        : 'border-zinc-800 bg-zinc-900/90 text-zinc-200 hover:border-zinc-600'
-                  }`}
-                  title={
-                    override
-                      ? `Character "${ch}" → ${override.glyphName} (${override.featureTag})`
-                      : hasAlts
-                        ? `Character "${ch}" (${charAlternatesMap[idx].length} alternates available)`
-                        : `Click to pick any glyph for "${ch}"`
-                  }
-                >
-                  {ch === ' ' ? (
-                    <span className="text-[10px] font-mono text-zinc-500">␣</span>
-                  ) : displayGid > 0 && referenceFont?.font ? (
-                    <CroppedGlyphIcon
-                      font={referenceFont.font}
-                      glyphIndex={displayGid}
-                      className="w-6 h-6"
-                    />
-                  ) : (
-                    <span className="text-sm font-mono">{ch}</span>
-                  )}
-                  {hasAlts && (
-                    <span
-                      className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
-                        override ? 'bg-blue-400' : 'bg-cyan-400'
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Singular Alternate & Cropped Glyph Picker Panel */}
-          {selectedCharIdx !== null && chars[selectedCharIdx] !== undefined && referenceFont?.font && (
-            <div className="p-3.5 rounded-xl bg-zinc-900/95 border border-cyan-700/60 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-mono text-zinc-200">
-                  <span>
-                    Slot #{selectedCharIdx + 1}: <strong className="text-cyan-300">"{chars[selectedCharIdx]}"</strong>
-                  </span>
-                  <span className="text-zinc-500">·</span>
-                  <span className="text-zinc-400">
-                    {selectedAlternates.length} GSUB alternate{selectedAlternates.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAllGlyphsInPicker((v) => !v)}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer ${
-                      showAllGlyphsInPicker
-                        ? 'border-cyan-500 bg-cyan-950 text-cyan-300'
-                        : 'border-zinc-700 text-zinc-300 hover:border-cyan-500'
-                    }`}
-                  >
-                    {showAllGlyphsInPicker ? 'Back to Alternates' : 'Browse All Glyphs'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCharIdx(null)}
-                    className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
-                    aria-label="Close alternate picker"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {!showAllGlyphsInPicker ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Default Base Glyph */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCharOverrides((prev) => {
-                        const copy = { ...prev };
-                        delete copy[selectedCharIdx];
-                        return copy;
-                      });
-                    }}
-                    className={`p-2 rounded-lg border flex flex-col items-center gap-1 min-w-[68px] transition-colors cursor-pointer ${
-                      !charOverrides[selectedCharIdx]
-                        ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
-                        : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500'
-                    }`}
-                  >
-                    <CroppedGlyphIcon
-                      font={referenceFont.font}
-                      glyphIndex={referenceFont.font.charToGlyphIndex(chars[selectedCharIdx])}
-                      className="w-8 h-8"
-                    />
-                    <span className="text-[9px] font-mono uppercase tracking-wider opacity-75">
-                      Default
-                    </span>
-                  </button>
-
-                  {selectedAlternates.map((alt) => {
-                    const isActive = charOverrides[selectedCharIdx]?.glyphIndex === alt.glyphIndex;
-                    return (
-                      <button
-                        key={alt.glyphIndex}
-                        type="button"
-                        onClick={() => {
-                          setCharOverrides((prev) => ({
-                            ...prev,
-                            [selectedCharIdx]: {
-                              glyphIndex: alt.glyphIndex,
-                              glyphName: alt.glyphName,
-                              featureTag: alt.featureTag,
-                            },
-                          }));
-                        }}
-                        className={`p-2 rounded-lg border flex flex-col items-center gap-1 min-w-[68px] transition-colors cursor-pointer ${
-                          isActive
-                            ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
-                            : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-cyan-500/70'
-                        }`}
-                        title={`${alt.glyphName} (${alt.featureTag})`}
-                      >
-                        <CroppedGlyphIcon
-                          font={referenceFont.font}
-                          glyphIndex={alt.glyphIndex}
-                          className="w-8 h-8"
-                        />
-                        <span className="text-[9px] font-mono uppercase tracking-wider text-cyan-400/90">
-                          {alt.featureTag}
-                        </span>
-                      </button>
-                    );
-                  })}
-
-                  {selectedAlternates.length === 0 && (
-                    <span className="text-xs font-mono text-zinc-500 pl-2">
-                      No GSUB alternates for this character. Click "Browse All Glyphs" to pick any glyph manually.
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="relative max-w-xs">
-                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={glyphSearch}
-                      onChange={(e) => setGlyphSearch(e.target.value)}
-                      placeholder="Filter by name, char, or GID..."
-                      className="w-full h-8 pl-8 pr-3 rounded-lg bg-zinc-950 border border-zinc-700 focus:border-cyan-500 text-xs font-mono text-zinc-100 outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5 max-h-56 overflow-y-auto pr-1">
-                    {filteredAllGlyphs.map((g) => {
-                      const isActive = charOverrides[selectedCharIdx]?.glyphIndex === g.index;
-                      return (
-                        <button
-                          key={g.index}
-                          type="button"
-                          onClick={() => {
-                            setCharOverrides((prev) => ({
-                              ...prev,
-                              [selectedCharIdx]: {
-                                glyphIndex: g.index,
-                                glyphName: g.name || `gid${g.index}`,
-                                featureTag: 'manual',
-                              },
-                            }));
-                          }}
-                          title={`${g.name || `GID ${g.index}`}`}
-                          className={`p-1.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                            isActive
-                              ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
-                              : 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-cyan-500/70'
-                          }`}
-                        >
-                          <CroppedGlyphIcon
-                            font={referenceFont.font}
-                            glyphIndex={g.index}
-                            className="w-7 h-7"
-                          />
-                          <span className="text-[8px] font-mono text-zinc-500 truncate w-full text-center">
-                            {g.name || g.index}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+          {Object.keys(charOverrides).length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCharOverrides({});
+                setSelectedCharIdx(null);
+                setPopoutAnchor(null);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-400 hover:text-amber-300 cursor-pointer"
+            >
+              <RotateCcw size={11} /> Reset Alternates ({Object.keys(charOverrides).length})
+            </button>
           )}
         </div>
       </div>
 
-      {/* EXACT SUBQI LAYERED SHOWCASE UI PREVIEW (What You See = What Exports!) */}
+      {/* EXACT SUBQI LAYERED SHOWCASE UI PREVIEW (1:1 Match with Export!) */}
       <div
         className="p-4 sm:p-6 rounded-2xl transition-colors"
         style={{ backgroundColor: showcasePalette.outerBg }}
       >
         <div
-          className="overflow-hidden transition-colors"
+          className="transition-colors relative"
           style={{
             backgroundColor: showcasePalette.cardBg,
             border: `1px solid ${showcasePalette.rule}`,
             color: showcasePalette.ink,
           }}
         >
-          {/* Header Row (Exact Match to Subqi FontDetail Layered Showcase) */}
+          {/* Header Row (Exact Match to Export: Left Title + Right Swiss Metadata Pills) */}
           <div
             className="flex flex-wrap items-center justify-between gap-4 px-6 sm:px-8 py-5"
             style={{ borderBottom: `1px solid ${showcasePalette.rule}` }}
@@ -855,88 +693,80 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <input
-                type="text"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Edit specimen..."
-                aria-label="Layered showcase preview text"
-                className="h-8 px-3 text-xs outline-none w-44 sm:w-52"
+            {/* Top-Right Swiss Technical Pills (Matches Export 1:1) */}
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase select-none">
+              <span
+                className="h-[30px] px-3 inline-flex items-center justify-center font-medium"
                 style={{
                   backgroundColor: showcasePalette.outerBg,
                   border: `1px solid ${showcasePalette.rule}`,
+                  color: showcasePalette.inkMuted,
+                }}
+              >
+                {formatBadge} · SPEC
+              </span>
+              <span
+                className="h-[30px] px-3.5 inline-flex items-center justify-center font-medium"
+                style={{
+                  backgroundColor: showcasePalette.pillBg,
+                  border: `1px solid ${showcasePalette.rule}`,
                   color: showcasePalette.ink,
                 }}
-              />
-              {(['exploded', 'flat'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setViewMode(m)}
-                  className="h-8 px-3 uppercase tracking-wider transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor:
-                      viewMode === m ? showcasePalette.accent : showcasePalette.pillBg,
-                    color: viewMode === m ? '#FFFFFF' : showcasePalette.inkMuted,
-                    border: `1px solid ${viewMode === m ? showcasePalette.accent : showcasePalette.rule}`,
-                    fontWeight: viewMode === m ? 600 : 400,
-                  }}
-                >
-                  {m}
-                </button>
-              ))}
+              >
+                {activeCutsCount} {activeCutsCount === 1 ? 'LAYER' : 'LAYERS'}
+              </span>
+              <span
+                className="h-[30px] px-3 inline-flex items-center justify-center font-semibold"
+                style={{
+                  backgroundColor: showcasePalette.accent,
+                  border: `1px solid ${showcasePalette.accent}`,
+                  color: '#FFFFFF',
+                }}
+              >
+                CHROMATIC
+              </span>
             </div>
           </div>
 
-          {/* 3D Perspective Stage with Tilting Dot Grid */}
+          {/* Flat Dotted Stage with True 1:1 Scaling + Direct Clickable Glyph Hit-Zones */}
           <div
-            className="relative w-full h-[360px] sm:h-[440px] lg:h-[490px] flex items-center justify-center overflow-hidden px-6 pb-8 select-none"
-            style={{ perspective: '900px' }}
+            ref={stageRef}
+            onClick={() => {
+              setSelectedCharIdx(null);
+              setPopoutAnchor(null);
+            }}
+            className="relative w-full min-h-[380px] sm:min-h-[450px] lg:min-h-[500px] flex items-center justify-center px-6 py-10 select-none"
+            style={{
+              backgroundImage: `radial-gradient(circle, ${showcasePalette.dotColor} 1.25px, transparent 1.25px)`,
+              backgroundSize: '22px 22px',
+            }}
           >
-            {/* Perspective Dot Grid */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -inset-24 transition-transform duration-200 ease-out will-change-transform"
+            {/* Full-Width Single Unified SVG (fixes tiny 300px cap + enables crisp per-glyph click targets!) */}
+            <svg
+              viewBox={`0 ${vbMinY.toFixed(1)} ${sharedMetrics.width.toFixed(1)} ${vbHeight.toFixed(1)}`}
+              width={Math.round(sharedMetrics.width)}
+              height={Math.round(vbHeight)}
               style={{
-                transformStyle: 'preserve-3d',
-                backgroundImage: `radial-gradient(circle, ${showcasePalette.dotColor} 1.25px, transparent 1.25px)`,
-                backgroundSize: '22px 22px',
-                transform: `rotateX(${rotateX}deg) translateZ(${(-depthStepPx * 3.4).toFixed(1)}px)`,
+                width: `${Math.round(sharedMetrics.width)}px`,
+                maxWidth: '94%',
+                height: 'auto',
+                maxHeight: '420px',
               }}
-            />
-
-            {/* Stacked Vector Chromatic Plates */}
-            <div
-              className="relative inline-grid place-items-center -translate-y-2 transition-transform duration-200 ease-out max-w-full"
-              style={{
-                transformStyle: 'preserve-3d',
-                transform: `rotateX(${rotateX}deg)`,
-              }}
+              className="overflow-visible"
             >
-              {liveBuiltLayers.map(({ layer, shaped }, rIdx) => {
+              {/* Stacked Chromatic Vector Layers (Back-to-Front) */}
+              {liveBuiltLayers.map(({ layer, shaped }) => {
                 const isDimmed = soloLayerId !== null && soloLayerId !== layer.id;
-                const depth = rIdx - mid;
-                const ty = -depth * verticalStepPx;
-                const tz = depth * depthStepPx;
-
-                const vbMinY = -sharedMetrics.ascent - 16;
-                const vbHeight = sharedMetrics.height + 32;
                 const xOffset = (sharedMetrics.width - shaped.advanceWidth) / 2;
 
                 return (
-                  <svg
+                  <g
                     key={layer.id}
-                    viewBox={`0 ${vbMinY.toFixed(1)} ${sharedMetrics.width.toFixed(1)} ${vbHeight.toFixed(1)}`}
                     style={{
-                      gridArea: '1 / 1',
-                      width: `min(100%, ${Math.round(sharedMetrics.width)}px)`,
-                      height: 'auto',
-                      maxHeight: '360px',
                       opacity: !layer.visible ? 0 : isDimmed ? 0.16 : 1,
-                      transform: `translate3d(0, ${ty.toFixed(1)}px, ${tz.toFixed(1)}px)`,
+                      transition: 'opacity 150ms ease',
                     }}
-                    className="transition-[transform,opacity] duration-150 ease-out will-change-transform pointer-events-none overflow-visible"
+                    className="pointer-events-none"
                   >
                     {shaped.pathD && (
                       <path
@@ -945,13 +775,309 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                         transform={`translate(${xOffset.toFixed(2)}, 0)`}
                       />
                     )}
-                  </svg>
+                  </g>
                 );
               })}
-            </div>
+
+              {/* Interactive Per-Glyph Hit-Zones Directly on Top of the Letters */}
+              {interactiveSlotsLayer &&
+                interactiveSlotsLayer.shaped.slots.map((slot) => {
+                  if (slot.rawText.trim() === '') return null;
+                  const xOffset =
+                    (sharedMetrics.width - interactiveSlotsLayer.shaped.advanceWidth) / 2;
+                  const rectX = xOffset + slot.x;
+                  const rectY = -sharedMetrics.ascent - 6;
+                  const rectW = Math.max(12, slot.advanceWidth);
+                  const rectH = sharedMetrics.height + 12;
+
+                  const isSelected = selectedCharIdx === slot.charIndex;
+                  const isHovered = hoveredCharIdx === slot.charIndex;
+                  const hasAlts = (charAlternatesMap[slot.charIndex] || []).length > 0;
+                  const hasOverride = Boolean(charOverrides[slot.charIndex]);
+
+                  return (
+                    <g key={`hit-${slot.charIndex}`}>
+                      <rect
+                        x={rectX}
+                        y={rectY}
+                        width={rectW}
+                        height={rectH}
+                        rx={4}
+                        fill={
+                          isSelected
+                            ? 'rgba(43, 92, 255, 0.14)'
+                            : isHovered
+                              ? 'rgba(43, 92, 255, 0.08)'
+                              : 'transparent'
+                        }
+                        stroke={
+                          isSelected
+                            ? showcasePalette.accent
+                            : isHovered
+                              ? 'rgba(43, 92, 255, 0.55)'
+                              : hasOverride
+                                ? 'rgba(43, 92, 255, 0.35)'
+                                : 'transparent'
+                        }
+                        strokeWidth={isSelected ? 1.5 : 1}
+                        strokeDasharray={hasOverride && !isSelected ? '4 3' : undefined}
+                        className="cursor-pointer transition-all"
+                        onMouseEnter={() => setHoveredCharIdx(slot.charIndex)}
+                        onMouseLeave={() =>
+                          setHoveredCharIdx((prev) => (prev === slot.charIndex ? null : prev))
+                        }
+                        onClick={(e) => handleGlyphHitClick(e, slot.charIndex)}
+                      />
+                      {/* Subtle alternate availability indicator dot on hover/override */}
+                      {(hasAlts || hasOverride) && (isHovered || isSelected || hasOverride) && (
+                        <circle
+                          cx={rectX + rectW / 2}
+                          cy={rectY - 6}
+                          r={3.5}
+                          fill={showcasePalette.accent}
+                          className="pointer-events-none"
+                        />
+                      )}
+                    </g>
+                  );
+                })}
+            </svg>
+
+            {/* FLOATING TYPE-TESTER STYLE ALTERNATE & CROPPED GLYPH POPOUT */}
+            {selectedCharIdx !== null &&
+              popoutAnchor &&
+              chars[selectedCharIdx] !== undefined &&
+              referenceFont?.font && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    left: `${popoutAnchor.xPct}%`,
+                    top: `${Math.min(popoutAnchor.yPx, 360)}px`,
+                    transform: 'translateX(-50%)',
+                    backgroundColor: isDark ? '#18181C' : '#FFFFFF',
+                    border: `1px solid ${showcasePalette.rule}`,
+                    color: showcasePalette.ink,
+                  }}
+                  className="absolute z-40 w-[340px] sm:w-[420px] max-w-[92%] shadow-2xl p-3.5 space-y-3"
+                >
+                  <div
+                    className="flex items-center justify-between gap-2 pb-2"
+                    style={{ borderBottom: `1px solid ${showcasePalette.rule}` }}
+                  >
+                    <div className="flex items-center gap-2 text-[11px] font-mono">
+                      <span
+                        className="px-1.5 py-0.5 font-bold"
+                        style={{
+                          backgroundColor: showcasePalette.accent,
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        "{chars[selectedCharIdx]}"
+                      </span>
+                      <span style={{ color: showcasePalette.inkMuted }}>
+                        {selectedAlternates.length} alternate
+                        {selectedAlternates.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllGlyphsInPicker((v) => !v)}
+                        className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: showAllGlyphsInPicker
+                            ? showcasePalette.accent
+                            : showcasePalette.outerBg,
+                          color: showAllGlyphsInPicker ? '#FFFFFF' : showcasePalette.ink,
+                          border: `1px solid ${
+                            showAllGlyphsInPicker
+                              ? showcasePalette.accent
+                              : showcasePalette.rule
+                          }`,
+                        }}
+                      >
+                        {showAllGlyphsInPicker ? 'Alternates' : 'All Glyphs'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCharIdx(null);
+                          setPopoutAnchor(null);
+                        }}
+                        className="p-1 cursor-pointer opacity-70 hover:opacity-100"
+                        aria-label="Close popout"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {!showAllGlyphsInPicker ? (
+                    <div className="flex flex-wrap items-center gap-2 max-h-52 overflow-y-auto">
+                      {/* Default Base Glyph */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCharOverrides((prev) => {
+                            const copy = { ...prev };
+                            delete copy[selectedCharIdx];
+                            return copy;
+                          });
+                        }}
+                        className="p-2 flex flex-col items-center gap-1 min-w-[64px] cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: !charOverrides[selectedCharIdx]
+                            ? isDark
+                              ? 'rgba(59,107,255,0.22)'
+                              : 'rgba(43,92,255,0.10)'
+                            : showcasePalette.outerBg,
+                          border: `1px solid ${
+                            !charOverrides[selectedCharIdx]
+                              ? showcasePalette.accent
+                              : showcasePalette.rule
+                          }`,
+                        }}
+                      >
+                        <CroppedGlyphIcon
+                          font={referenceFont.font}
+                          glyphIndex={referenceFont.font.charToGlyphIndex(chars[selectedCharIdx])}
+                          className="w-8 h-8"
+                        />
+                        <span
+                          className="text-[9px] font-mono uppercase tracking-wider"
+                          style={{ color: showcasePalette.inkMuted }}
+                        >
+                          Default
+                        </span>
+                      </button>
+
+                      {selectedAlternates.map((alt) => {
+                        const isActive =
+                          charOverrides[selectedCharIdx]?.glyphIndex === alt.glyphIndex;
+                        return (
+                          <button
+                            key={alt.glyphIndex}
+                            type="button"
+                            onClick={() => {
+                              setCharOverrides((prev) => ({
+                                ...prev,
+                                [selectedCharIdx]: {
+                                  glyphIndex: alt.glyphIndex,
+                                  glyphName: alt.glyphName,
+                                  featureTag: alt.featureTag,
+                                },
+                              }));
+                            }}
+                            title={`${alt.glyphName} (${alt.featureTag})`}
+                            className="p-2 flex flex-col items-center gap-1 min-w-[64px] cursor-pointer transition-colors"
+                            style={{
+                              backgroundColor: isActive
+                                ? isDark
+                                  ? 'rgba(59,107,255,0.22)'
+                                  : 'rgba(43,92,255,0.10)'
+                                : showcasePalette.outerBg,
+                              border: `1px solid ${
+                                isActive ? showcasePalette.accent : showcasePalette.rule
+                              }`,
+                            }}
+                          >
+                            <CroppedGlyphIcon
+                              font={referenceFont.font}
+                              glyphIndex={alt.glyphIndex}
+                              className="w-8 h-8"
+                            />
+                            <span
+                              className="text-[9px] font-mono uppercase tracking-wider"
+                              style={{ color: showcasePalette.accent }}
+                            >
+                              {alt.featureTag}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      {selectedAlternates.length === 0 && (
+                        <span
+                          className="text-[11px] font-mono py-2"
+                          style={{ color: showcasePalette.inkMuted }}
+                        >
+                          No GSUB alternates for this glyph. Click "All Glyphs" to pick manually.
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <Search
+                          size={12}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-50"
+                        />
+                        <input
+                          type="text"
+                          value={glyphSearch}
+                          onChange={(e) => setGlyphSearch(e.target.value)}
+                          placeholder="Search glyph name, char, or GID..."
+                          className="w-full h-8 pl-7 pr-2.5 text-xs font-mono outline-none"
+                          style={{
+                            backgroundColor: showcasePalette.outerBg,
+                            border: `1px solid ${showcasePalette.rule}`,
+                            color: showcasePalette.ink,
+                          }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                        {filteredAllGlyphs.map((g) => {
+                          const isActive =
+                            charOverrides[selectedCharIdx]?.glyphIndex === g.index;
+                          return (
+                            <button
+                              key={g.index}
+                              type="button"
+                              onClick={() => {
+                                setCharOverrides((prev) => ({
+                                  ...prev,
+                                  [selectedCharIdx]: {
+                                    glyphIndex: g.index,
+                                    glyphName: g.name || `gid${g.index}`,
+                                    featureTag: 'manual',
+                                  },
+                                }));
+                              }}
+                              title={g.name || `GID ${g.index}`}
+                              className="p-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                              style={{
+                                backgroundColor: isActive
+                                  ? isDark
+                                    ? 'rgba(59,107,255,0.22)'
+                                    : 'rgba(43,92,255,0.10)'
+                                  : showcasePalette.outerBg,
+                                border: `1px solid ${
+                                  isActive ? showcasePalette.accent : showcasePalette.rule
+                                }`,
+                              }}
+                            >
+                              <CroppedGlyphIcon
+                                font={referenceFont.font}
+                                glyphIndex={g.index}
+                                className="w-7 h-7"
+                              />
+                              <span
+                                className="text-[8px] font-mono truncate w-full text-center"
+                                style={{ color: showcasePalette.inkMuted }}
+                              >
+                                {g.name || g.index}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
           </div>
 
-          {/* Bottom Plate Legend Cards (Drag to Reorder, Color Swatch Picker, Eye Toggle) */}
+          {/* Bottom Plate Legend Cards (Darker Footer Bg + Style-Only Names + Crisp 1px Divider) */}
           <div
             className="p-4 sm:p-5 space-y-3"
             style={{
@@ -961,7 +1087,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
           >
             <div
               className="grid gap-2.5"
-              style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(auto-fit, minmax(135px, 1fr))` }}
             >
               {layers.map((layer, idx) => {
                 const isSolo = soloLayerId === layer.id;
@@ -1017,7 +1143,9 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                             onChange={(e) => {
                               const nextColor = e.target.value;
                               setLayers((prev) =>
-                                prev.map((l) => (l.id === layer.id ? { ...l, color: nextColor } : l))
+                                prev.map((l) =>
+                                  l.id === layer.id ? { ...l, color: nextColor } : l
+                                )
                               );
                             }}
                             className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
@@ -1077,7 +1205,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
               })}
             </div>
 
-            {/* Footer Mini Utility Row (Not exported in SVG/PNG/WebP) */}
+            {/* Footer Utility Row (Not exported in SVG/PNG/WebP) */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono">
               <div className="relative">
                 <button
@@ -1108,7 +1236,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                         className="w-full text-left px-2.5 py-1.5 text-xs truncate hover:opacity-80 cursor-pointer"
                         style={{ color: showcasePalette.ink }}
                       >
-                        {cleanLayerLabel(f)}
+                        {cleanStyleOnlyLabel(f, title || deriveBaseTitle(loadedFonts))}
                       </button>
                     ))}
                   </div>

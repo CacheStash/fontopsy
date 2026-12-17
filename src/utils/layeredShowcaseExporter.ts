@@ -28,6 +28,8 @@ export interface ShowcaseShapingOptions {
   charOverrides: Record<number, CharAlternateOverride>;
 }
 
+export type ShowcaseDisplayMode = 'stacked' | 'grid';
+
 export interface ShowcaseExportParams {
   title: string;
   text: string;
@@ -40,6 +42,65 @@ export interface ShowcaseExportParams {
   height: number;
   scale: number; // 1 or 2
   shaping: ShowcaseShapingOptions;
+  displayMode?: ShowcaseDisplayMode;
+  gridUnifiedInk?: boolean;
+  showUpdateBadge?: boolean;
+  updateLabel?: string;
+}
+
+export interface AutoGridLayout {
+  cols: number;
+  rows: number;
+  padX: number;
+  padY: number;
+  gapX: number;
+  gapY: number;
+  cellW: number;
+  cellH: number;
+}
+
+/**
+ * Computes a balanced grid layout (cols x rows) that auto-adjusts to any canvas aspect ratio
+ * (2:1 Wide, 3:2 Standard, 16:9, 1:1) and any number of visible font styles.
+ */
+export function computeAutoGridLayout(
+  count: number,
+  stageW: number,
+  stageH: number
+): AutoGridLayout {
+  const n = Math.max(1, count);
+  const padX = Math.round(stageW * 0.045);
+  const padY = Math.round(stageH * 0.065);
+  const gapX = Math.max(16, Math.round(stageW * 0.025));
+  const gapY = Math.max(18, Math.round(stageH * 0.055));
+  const availW = Math.max(120, stageW - padX * 2);
+  const availH = Math.max(100, stageH - padY * 2);
+
+  let bestCols = 1;
+  let bestScore = -Infinity;
+  const targetRatio = 2.55;
+
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const cellW = (availW - gapX * (cols - 1)) / cols;
+    const cellH = (availH - gapY * (rows - 1)) / rows;
+    if (cellW <= 20 || cellH <= 20) continue;
+    const ratio = cellW / cellH;
+    const ratioPenalty = Math.abs(Math.log(ratio / targetRatio));
+    const emptySlots = cols * rows - n;
+    const areaScore = Math.log(cellW * cellH);
+    const score = areaScore - ratioPenalty * 1.35 - emptySlots * 0.14;
+    if (score > bestScore) {
+      bestScore = score;
+      bestCols = cols;
+    }
+  }
+
+  const rows = Math.ceil(n / bestCols);
+  const cellW = (availW - gapX * (bestCols - 1)) / bestCols;
+  const cellH = (availH - gapY * (rows - 1)) / rows;
+
+  return { cols: bestCols, rows, padX, padY, gapX, gapY, cellW, cellH };
 }
 
 export interface ShapedGlyphSlot {
@@ -455,9 +516,14 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     width,
     height,
     shaping,
+    displayMode = 'stacked',
+    gridUnifiedInk = true,
+    showUpdateBadge = false,
+    updateLabel = 'UPDATED',
   } = params;
 
   const palette = getShowcasePalette(theme);
+  const isGridMode = displayMode === 'grid';
 
   const pad = Math.round(Math.min(width, height) * 0.032);
   const cardX = pad;
@@ -466,7 +532,7 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   const cardH = height - pad * 2;
 
   const headerH = Math.max(82, Math.round(cardH * 0.125));
-  const footerH = Math.max(112, Math.round(cardH * 0.175));
+  const footerH = isGridMode ? 0 : Math.max(112, Math.round(cardH * 0.175));
   const stageY = cardY + headerH;
   const stageH = Math.max(160, cardH - headerH - footerH);
   const stageCx = cardX + cardW / 2;
@@ -480,50 +546,128 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   const scaledFontSize = Math.max(24, fontSize * Math.max(0.55, stageScale));
   const scaledLetterSpacing = letterSpacing * Math.max(0.55, stageScale);
 
-  const builtLayers = renderOrder.map((layer) => {
-    const f = loadedFonts[layer.fontIndex]?.font;
-    const shaped = f
-      ? buildLayerPathAtOrigin(f, sampleText, scaledFontSize, scaledLetterSpacing, shaping)
-      : { pathD: '', advanceWidth: 0, ascent: scaledFontSize * 0.75, descent: scaledFontSize * 0.2, slots: [] };
-    return { layer, shaped };
-  });
+  let stageContentSvg = '';
 
-  const maxAdvance = Math.max(1, ...builtLayers.map((b) => b.shaped.advanceWidth));
-  const maxAllowedW = cardW * 0.88;
-  const fitFactor = maxAdvance > maxAllowedW ? maxAllowedW / maxAdvance : 1;
+  if (isGridMode) {
+    // Non-Stacking Separated Styles Grid (auto-adjusted to canvas ratio & style count)
+    const grid = computeAutoGridLayout(activeLayers.length, cardW, stageH);
+    const refSize = 120;
+    const gridBuilt = activeLayers.map((layer) => {
+      const f = loadedFonts[layer.fontIndex]?.font;
+      const shaped = f
+        ? buildLayerPathAtOrigin(
+            f,
+            sampleText,
+            refSize,
+            letterSpacing * (refSize / Math.max(48, fontSize)),
+            shaping
+          )
+        : { pathD: '', advanceWidth: 0, ascent: refSize * 0.75, descent: refSize * 0.2, slots: [] };
+      return { layer, shaped };
+    });
 
-  const layersSvg = builtLayers
-    .map(({ layer, shaped }) => {
-      if (!shaped.pathD) return '';
-      const sx = fitFactor;
-      const sy = fitFactor;
-      const tx = stageCx - (shaped.advanceWidth * sx) / 2;
-      const baselineOffset = (shaped.ascent - shaped.descent) * 0.45 * sy;
-      const finalY = stageCy + baselineOffset;
+    const maxAdv = Math.max(1, ...gridBuilt.map((b) => b.shaped.advanceWidth));
+    const maxGlyphH = Math.max(
+      refSize * 0.85,
+      ...gridBuilt.map((b) => b.shaped.ascent + b.shaped.descent)
+    );
+    const labelBandH = Math.max(28, Math.min(48, Math.round(grid.cellH * 0.24)));
+    const availCellW = grid.cellW * 0.88;
+    const availCellH = Math.max(32, (grid.cellH - labelBandH) * 0.78);
+    const uniformScale = Math.min(availCellW / maxAdv, availCellH / maxGlyphH);
+    const labelFontSize = Math.max(12, Math.min(20, Math.round(grid.cellH * 0.088)));
+    const unifiedFill = theme === 'dark' ? '#E2ECFF' : '#162863';
 
-      return `<path d="${shaped.pathD}" fill="${escapeXml(layer.color)}" transform="translate(${tx.toFixed(2)}, ${finalY.toFixed(2)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})" />`;
-    })
-    .join('\n');
+    // Crisp horizontal hairline divider between rows
+    const rowDividers: string[] = [];
+    for (let r = 1; r < grid.rows; r++) {
+      const divY = stageY + grid.padY + r * grid.cellH + (r - 0.5) * grid.gapY;
+      rowDividers.push(
+        `<line x1="${(cardX + grid.padX).toFixed(1)}" y1="${divY.toFixed(1)}" x2="${(cardX + cardW - grid.padX).toFixed(1)}" y2="${divY.toFixed(1)}" stroke="${palette.rule}" stroke-width="1" />`
+      );
+    }
 
-  // Bottom legend cards (#1..#N)
+    const cellsSvg = gridBuilt
+      .map(({ layer, shaped }, idx) => {
+        const col = idx % grid.cols;
+        const row = Math.floor(idx / grid.cols);
+        const itemsInRow =
+          row === grid.rows - 1 ? activeLayers.length - row * grid.cols : grid.cols;
+        const rowTotalW = itemsInRow * grid.cellW + (itemsInRow - 1) * grid.gapX;
+        const rowStartX = cardX + (cardW - rowTotalW) / 2;
+
+        const cellX = rowStartX + col * (grid.cellW + grid.gapX);
+        const cellY = stageY + grid.padY + row * (grid.cellH + grid.gapY);
+        const cellCx = cellX + grid.cellW / 2;
+        const glyphZoneCy = cellY + (grid.cellH - labelBandH) / 2;
+
+        const tx = cellCx - (shaped.advanceWidth * uniformScale) / 2;
+        const baselineY = glyphZoneCy + (shaped.ascent - shaped.descent) * 0.45 * uniformScale;
+        const fill = gridUnifiedInk ? unifiedFill : layer.color;
+        const labelY = cellY + grid.cellH - Math.round(labelBandH * 0.28);
+
+        return `
+          <g>
+            ${
+              shaped.pathD
+                ? `<path d="${shaped.pathD}" fill="${escapeXml(fill)}" transform="translate(${tx.toFixed(2)}, ${baselineY.toFixed(2)}) scale(${uniformScale.toFixed(4)})" />`
+                : ''
+            }
+            <text x="${cellCx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" fill="${palette.inkMuted}" font-family="'JetBrains Mono', monospace" font-size="${labelFontSize}" font-weight="600" letter-spacing="1.6">${escapeXml(layer.label.toUpperCase())}</text>
+          </g>
+        `;
+      })
+      .join('\n');
+
+    stageContentSvg = `${rowDividers.join('\n')}\n${cellsSvg}`;
+  } else {
+    const builtLayers = renderOrder.map((layer) => {
+      const f = loadedFonts[layer.fontIndex]?.font;
+      const shaped = f
+        ? buildLayerPathAtOrigin(f, sampleText, scaledFontSize, scaledLetterSpacing, shaping)
+        : { pathD: '', advanceWidth: 0, ascent: scaledFontSize * 0.75, descent: scaledFontSize * 0.2, slots: [] };
+      return { layer, shaped };
+    });
+
+    const maxAdvance = Math.max(1, ...builtLayers.map((b) => b.shaped.advanceWidth));
+    const maxAllowedW = cardW * 0.88;
+    const fitFactor = maxAdvance > maxAllowedW ? maxAllowedW / maxAdvance : 1;
+
+    stageContentSvg = builtLayers
+      .map(({ layer, shaped }) => {
+        if (!shaped.pathD) return '';
+        const sx = fitFactor;
+        const sy = fitFactor;
+        const tx = stageCx - (shaped.advanceWidth * sx) / 2;
+        const baselineOffset = (shaped.ascent - shaped.descent) * 0.45 * sy;
+        const finalY = stageCy + baselineOffset;
+
+        return `<path d="${shaped.pathD}" fill="${escapeXml(layer.color)}" transform="translate(${tx.toFixed(2)}, ${finalY.toFixed(2)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})" />`;
+      })
+      .join('\n');
+  }
+
+  // Bottom legend cards (#1..#N) — shown in Stacked mode
   const legendCount = Math.max(1, layers.length);
   const footerPadX = Math.round(cardW * 0.018);
   const footerPadY = Math.round(footerH * 0.16);
   const gap = Math.max(8, Math.round(cardW * 0.008));
   const cardItemW = (cardW - footerPadX * 2 - gap * (legendCount - 1)) / legendCount;
-  const cardItemH = footerH - footerPadY * 2;
+  const cardItemH = Math.max(0, footerH - footerPadY * 2);
   const footerY = cardY + headerH + stageH;
 
-  const legendCardsSvg = layers
-    .map((layer, idx) => {
-      const x = cardX + footerPadX + idx * (cardItemW + gap);
-      const y = footerY + footerPadY;
-      const opacity = layer.visible ? 1 : 0.4;
-      const maxChars = Math.max(10, Math.floor((cardItemW - 24) / 7.2));
-      const cleanLabel =
-        layer.label.length > maxChars ? `${layer.label.slice(0, maxChars - 1)}…` : layer.label;
+  const legendCardsSvg = isGridMode
+    ? ''
+    : layers
+        .map((layer, idx) => {
+          const x = cardX + footerPadX + idx * (cardItemW + gap);
+          const y = footerY + footerPadY;
+          const opacity = layer.visible ? 1 : 0.4;
+          const maxChars = Math.max(10, Math.floor((cardItemW - 24) / 7.2));
+          const cleanLabel =
+            layer.label.length > maxChars ? `${layer.label.slice(0, maxChars - 1)}…` : layer.label;
 
-      return `
+          return `
         <g opacity="${opacity}">
           <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardItemW.toFixed(1)}" height="${cardItemH.toFixed(1)}" fill="${palette.pillBg}" stroke="${palette.rule}" stroke-width="1" />
           <rect x="${(x + 12).toFixed(1)}" y="${(y + 12).toFixed(1)}" width="10" height="10" fill="${escapeXml(layer.color)}" stroke="${palette.rule}" stroke-width="1" />
@@ -537,36 +681,73 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
           <text x="${(x + 12).toFixed(1)}" y="${(y + cardItemH - 10).toFixed(1)}" fill="${palette.inkMuted}" font-family="'JetBrains Mono', monospace" font-size="10" letter-spacing="0.04em">${escapeXml(layer.color.toUpperCase())}</text>
         </g>
       `;
-    })
-    .join('\n');
+        })
+        .join('\n');
 
-  // Top-right Swiss technical specimen pills (matching the 3 badges in user's layout)
+  // Top-right Swiss technical specimen pills (+ optional Update Badge)
   const displayTitle = title.trim() || 'Layered Typeface';
   const activeCount = layers.filter((l) => l.visible).length;
   const primaryMeta = loadedFonts[layers[0]?.fontIndex ?? 0]?.metadata;
   const formatBadge = primaryMeta?.format && primaryMeta.format !== 'UNKNOWN' ? primaryMeta.format : 'OTF';
-  const pillH = 30;
+  const pillH = Math.max(30, Math.round(headerH * 0.30));
   const pillY = cardY + Math.round((headerH - pillH) / 2);
+  const pillFontSize = Math.max(10.5, Math.round(pillH * 0.35));
+  const pillTextY = pillY + Math.round(pillH * 0.64);
   const pillGap = 8;
-  const p3W = 86;
-  const p2W = 114;
-  const p1W = 94;
+
+  const cleanUpdateText = (updateLabel || 'UPDATED').trim().toUpperCase();
+  const modePillLabel = isGridMode ? 'STYLE GRID' : 'CHROMATIC';
+  const p3W = Math.max(96, Math.round(modePillLabel.length * pillFontSize * 0.78 + 26));
+  const p2Text = `${activeCount} ${isGridMode ? (activeCount === 1 ? 'STYLE' : 'STYLES') : (activeCount === 1 ? 'LAYER' : 'LAYERS')}`;
+  const p2W = Math.max(108, Math.round(p2Text.length * pillFontSize * 0.76 + 26));
+  const p1Text = `${formatBadge} · SPEC`;
+  const p1W = Math.max(96, Math.round(p1Text.length * pillFontSize * 0.76 + 24));
+  const pUpdW = showUpdateBadge && cleanUpdateText
+    ? Math.max(96, Math.round(cleanUpdateText.length * pillFontSize * 0.78 + 34))
+    : 0;
+
   const p3X = cardX + cardW - 26 - p3W;
   const p2X = p3X - pillGap - p2W;
   const p1X = p2X - pillGap - p1W;
+  const pUpdX = p1X - pillGap - pUpdW;
+
+  const updatePillSvg =
+    showUpdateBadge && cleanUpdateText
+      ? `
+      <rect x="${pUpdX}" y="${pillY}" width="${pUpdW}" height="${pillH}" fill="#059669" stroke="#059669" stroke-width="1" />
+      <circle cx="${pUpdX + 13}" cy="${pillY + pillH / 2}" r="3.2" fill="#A7F3D0" />
+      <text x="${pUpdX + pUpdW / 2 + 5}" y="${pillTextY}" fill="#FFFFFF" font-weight="700">${escapeXml(cleanUpdateText)}</text>
+    `
+      : '';
 
   const headerPillsSvg = `
-    <g font-family="'JetBrains Mono', monospace" font-size="10.5" letter-spacing="1.2" text-anchor="middle">
+    <g font-family="'JetBrains Mono', monospace" font-size="${pillFontSize}" letter-spacing="1.2" text-anchor="middle">
+      ${updatePillSvg}
       <rect x="${p1X}" y="${pillY}" width="${p1W}" height="${pillH}" fill="${palette.outerBg}" stroke="${palette.rule}" stroke-width="1" />
-      <text x="${p1X + p1W / 2}" y="${pillY + 19}" fill="${palette.inkMuted}" font-weight="500">${escapeXml(formatBadge)} · SPEC</text>
+      <text x="${p1X + p1W / 2}" y="${pillTextY}" fill="${palette.inkMuted}" font-weight="500">${escapeXml(p1Text)}</text>
 
       <rect x="${p2X}" y="${pillY}" width="${p2W}" height="${pillH}" fill="${palette.pillBg}" stroke="${palette.rule}" stroke-width="1" />
-      <text x="${p2X + p2W / 2}" y="${pillY + 19}" fill="${palette.ink}" font-weight="500">${activeCount} ${activeCount === 1 ? 'LAYER' : 'LAYERS'}</text>
+      <text x="${p2X + p2W / 2}" y="${pillTextY}" fill="${palette.ink}" font-weight="500">${escapeXml(p2Text)}</text>
 
       <rect x="${p3X}" y="${pillY}" width="${p3W}" height="${pillH}" fill="${palette.accent}" stroke="${palette.accent}" stroke-width="1" />
-      <text x="${p3X + p3W / 2}" y="${pillY + 19}" fill="#FFFFFF" font-weight="600">CHROMATIC</text>
+      <text x="${p3X + p3W / 2}" y="${pillTextY}" fill="#FFFFFF" font-weight="600">${escapeXml(modePillLabel)}</text>
     </g>
   `;
+
+  const eyebrowText = isGridMode
+    ? `${activeCount} SEPARATED TYPEFACE STYLES`
+    : `${activeCount} REGISTERED CHROMATIC CUTS ACTIVE`;
+  const titleSuffix = isGridMode ? 'Styles' : 'Layered';
+  const titleFontSize = Math.max(26, Math.round(headerH * 0.28));
+  const eyebrowFontSize = Math.max(10.5, Math.round(headerH * 0.11));
+
+  const footerBlockSvg = isGridMode
+    ? ''
+    : `
+  <!-- Footer Layer Legend (Darker subtle contrast + crisp 1px top divider) -->
+  <rect x="${cardX + 1}" y="${footerY + 1}" width="${cardW - 2}" height="${footerH - 2}" fill="${palette.footerBg}" />
+  <line x1="${cardX}" y1="${footerY + 0.5}" x2="${cardX + cardW}" y2="${footerY + 0.5}" stroke="${palette.rule}" stroke-width="1" />
+  ${legendCardsSvg}`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -581,8 +762,8 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     <polyline points="1 10 9 14 17 10" />
     <polyline points="1 14 9 18 17 14" />
   </g>
-  <text x="${cardX + 54}" y="${cardY + headerH / 2 - 8}" fill="${palette.accent}" font-family="'JetBrains Mono', monospace" font-size="10.5" letter-spacing="2.2" font-weight="600">${activeCount} REGISTERED CHROMATIC CUTS ACTIVE</text>
-  <text x="${cardX + 54}" y="${cardY + headerH / 2 + 20}" fill="${palette.ink}" font-family="'Inter', system-ui, sans-serif" font-size="28" font-weight="600" letter-spacing="-0.6">${escapeXml(displayTitle)} <tspan fill="${palette.accent}" font-family="'Instrument Serif', Georgia, serif" font-style="italic" font-weight="400">Layered</tspan></text>
+  <text x="${cardX + 54}" y="${cardY + headerH / 2 - Math.round(headerH * 0.08)}" fill="${palette.accent}" font-family="'JetBrains Mono', monospace" font-size="${eyebrowFontSize}" letter-spacing="2.2" font-weight="600">${escapeXml(eyebrowText)}</text>
+  <text x="${cardX + 54}" y="${cardY + headerH / 2 + Math.round(headerH * 0.21)}" fill="${palette.ink}" font-family="'Inter', system-ui, sans-serif" font-size="${titleFontSize}" font-weight="600" letter-spacing="-0.6">${escapeXml(displayTitle)} <tspan fill="${palette.accent}" font-family="'Instrument Serif', Georgia, serif" font-style="italic" font-weight="400">${escapeXml(titleSuffix)}</tspan></text>
   ${headerPillsSvg}
   <line x1="${cardX}" y1="${stageY + 0.5}" x2="${cardX + cardW}" y2="${stageY + 0.5}" stroke="${palette.rule}" stroke-width="1" />
 
@@ -597,13 +778,9 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   </defs>
   <g clip-path="url(#stage-clip)">
     <rect x="${cardX}" y="${stageY}" width="${cardW}" height="${stageH}" fill="url(#bt-dots)" />
-    ${layersSvg}
+    ${stageContentSvg}
   </g>
-
-  <!-- Footer Layer Legend (Darker subtle contrast + crisp 1px top divider) -->
-  <rect x="${cardX + 1}" y="${footerY + 1}" width="${cardW - 2}" height="${footerH - 2}" fill="${palette.footerBg}" />
-  <line x1="${cardX}" y1="${footerY + 0.5}" x2="${cardX + cardW}" y2="${footerY + 0.5}" stroke="${palette.rule}" stroke-width="1" />
-  ${legendCardsSvg}
+  ${footerBlockSvg}
 </svg>`;
 }
 
@@ -630,7 +807,8 @@ export async function exportLayeredShowcase(
       .trim()
       .replace(/[^a-zA-Z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '') || 'layered-showcase';
-  const filename = `${safeBase}_Layered_${params.theme}_${params.width}x${params.height}.${format}`;
+  const modeSlug = params.displayMode === 'grid' ? 'StylesGrid' : 'Layered';
+  const filename = `${safeBase}_${modeSlug}_${params.theme}_${params.width}x${params.height}.${format}`;
 
   const svgString = buildShowcaseSvgString(params);
 

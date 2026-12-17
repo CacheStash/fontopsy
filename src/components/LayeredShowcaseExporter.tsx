@@ -2,17 +2,20 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ParsedFontResult } from '../types/font';
 import {
   buildLayerPathAtOrigin,
+  computeAutoGridLayout,
   exportLayeredShowcase,
   extractAlternatesForChar,
   getCroppedGlyphIconData,
   getShowcasePalette,
   type CharAlternateOverride,
+  type ShowcaseDisplayMode,
   type ShowcaseLayerConfig,
 } from '../utils/layeredShowcaseExporter';
 import {
   Download,
   Eye,
   EyeOff,
+  Grid2x2,
   GripVertical,
   Image as ImageIcon,
   Layers,
@@ -22,6 +25,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -54,10 +58,10 @@ const DARK_DEFAULT_COLORS = [
 ];
 
 const SIZE_PRESETS = [
-  { label: '3:2 Preview', w: 1600, h: 1066 },
+  { label: '2:1 Wide', w: 2400, h: 1200 },
+  { label: '3:2 Standard', w: 2400, h: 1600 },
   { label: '16:9 HD', w: 1920, h: 1080 },
-  { label: '16:10 Web', w: 1440, h: 900 },
-  { label: '1:1 Square', w: 1200, h: 1200 },
+  { label: '1:1 Square', w: 1600, h: 1600 },
 ];
 
 const CroppedGlyphIcon: React.FC<{
@@ -156,11 +160,17 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const [glyphSearch, setGlyphSearch] = useState<string>('');
   const stageRef = useRef<HTMLDivElement | null>(null);
 
-  // Export dimensions
-  const [exportWidth, setExportWidth] = useState<number>(1600);
-  const [exportHeight, setExportHeight] = useState<number>(1066);
+  // Export dimensions (high-res default 3:2 Standard)
+  const [exportWidth, setExportWidth] = useState<number>(2400);
+  const [exportHeight, setExportHeight] = useState<number>(1600);
   const [exportScale, setExportScale] = useState<number>(2);
   const [exportingFormat, setExportingFormat] = useState<'svg' | 'png' | 'webp' | null>(null);
+
+  // Display mode (Stacked Chromatic vs Separated Styles Grid) + Update Badge
+  const [displayMode, setDisplayMode] = useState<ShowcaseDisplayMode>('stacked');
+  const [gridUnifiedInk, setGridUnifiedInk] = useState<boolean>(true);
+  const [showUpdateBadge, setShowUpdateBadge] = useState<boolean>(false);
+  const [updateLabel, setUpdateLabel] = useState<string>('UPDATED');
 
   // Layer stack (top-to-bottom: #1 = frontmost, #N = backmost)
   const [layers, setLayers] = useState<ShowcaseLayerConfig[]>([]);
@@ -379,10 +389,14 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
         theme,
         fontSize,
         letterSpacing,
-        width: Math.max(400, Math.min(4096, exportWidth || 1600)),
-        height: Math.max(300, Math.min(4096, exportHeight || 1066)),
+        width: Math.max(400, Math.min(4800, exportWidth || 2400)),
+        height: Math.max(300, Math.min(4800, exportHeight || 1600)),
         scale: exportScale,
         shaping: shapingOptions,
+        displayMode,
+        gridUnifiedInk,
+        showUpdateBadge,
+        updateLabel,
       });
     } catch (err) {
       console.error('Layered Showcase export failed:', err);
@@ -423,16 +437,56 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const formatBadge =
     primaryMeta?.format && primaryMeta.format !== 'UNKNOWN' ? primaryMeta.format : 'OTF';
 
-  // Stable fixed-coordinate SVG stage (1360x480) to match export 1:1 and prevent Chromium SVG tile clipping while dragging font size slider
+  // Dynamic SVG stage coordinate system synchronized with chosen canvas aspect ratio
   const STAGE_VB_W = 1360;
-  const STAGE_VB_H = 480;
+  const STAGE_VB_H = useMemo(() => {
+    const w = Math.max(400, exportWidth || 2400);
+    const h = Math.max(300, exportHeight || 1600);
+    const ratio = w / h;
+    // Account for header (+ footer in stacked mode) so stage matches exported proportions 1:1
+    const stageFrac = displayMode === 'grid' ? 0.875 : 0.70;
+    const rawH = Math.round((STAGE_VB_W / ratio) * stageFrac);
+    return Math.max(340, Math.min(1100, rawH));
+  }, [exportWidth, exportHeight, displayMode]);
+
   const liveFitFactor = useMemo(() => {
     const maxW = STAGE_VB_W * 0.88;
     const maxH = STAGE_VB_H * 0.82;
     const wf = sharedMetrics.width > maxW ? maxW / sharedMetrics.width : 1;
     const hf = sharedMetrics.height > maxH ? maxH / sharedMetrics.height : 1;
     return Math.min(1, wf, hf);
-  }, [sharedMetrics.width, sharedMetrics.height]);
+  }, [sharedMetrics.width, sharedMetrics.height, STAGE_VB_H]);
+
+  const liveGridData = useMemo(() => {
+    if (displayMode !== 'grid') return null;
+    const visible = layers.filter((l) => l.visible && loadedFonts[l.fontIndex]);
+    const grid = computeAutoGridLayout(visible.length, STAGE_VB_W, STAGE_VB_H);
+    const refSize = 120;
+    const built = visible.map((layer) => {
+      const f = loadedFonts[layer.fontIndex]?.font;
+      const shaped = f
+        ? buildLayerPathAtOrigin(
+            f,
+            sampleText,
+            refSize,
+            letterSpacing * (refSize / Math.max(48, fontSize)),
+            shapingOptions
+          )
+        : { pathD: '', advanceWidth: 0, ascent: refSize * 0.75, descent: refSize * 0.2, slots: [] };
+      return { layer, shaped };
+    });
+    const maxAdv = Math.max(1, ...built.map((b) => b.shaped.advanceWidth));
+    const maxGlyphH = Math.max(
+      refSize * 0.85,
+      ...built.map((b) => b.shaped.ascent + b.shaped.descent)
+    );
+    const labelBandH = Math.max(24, Math.min(42, Math.round(grid.cellH * 0.24)));
+    const availW = grid.cellW * 0.88;
+    const availH = Math.max(28, (grid.cellH - labelBandH) * 0.78);
+    const uniformScale = Math.min(availW / maxAdv, availH / maxGlyphH);
+    const labelFontSize = Math.max(11, Math.min(17, Math.round(grid.cellH * 0.088)));
+    return { grid, built, labelBandH, uniformScale, labelFontSize };
+  }, [displayMode, layers, loadedFonts, STAGE_VB_W, STAGE_VB_H, sampleText, letterSpacing, fontSize, shapingOptions]);
 
   return (
     <div className="space-y-5">
@@ -446,6 +500,75 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-200">
                 Layered Showcase Studio
               </span>
+            </div>
+
+            {/* Display Mode Toggle: Stacked Chromatic vs Separated Styles Grid */}
+            <div className="inline-flex rounded-lg border border-zinc-800 overflow-hidden bg-zinc-900">
+              <button
+                type="button"
+                onClick={() => setDisplayMode('stacked')}
+                className={`px-2.5 py-1.5 text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  displayMode === 'stacked'
+                    ? 'bg-cyan-500 text-zinc-950 font-bold'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+                title="Stack all visible layers on top of each other"
+              >
+                <Layers size={12} /> Stacked
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisplayMode('grid')}
+                className={`px-2.5 py-1.5 text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  displayMode === 'grid'
+                    ? 'bg-cyan-500 text-zinc-950 font-bold'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+                title="Display each style separately in an auto-fit grid (non-stacking)"
+              >
+                <Grid2x2 size={12} /> Style Grid
+              </button>
+            </div>
+
+            {displayMode === 'grid' && (
+              <button
+                type="button"
+                onClick={() => setGridUnifiedInk((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                  gridUnifiedInk
+                    ? 'bg-cyan-950 text-cyan-300 border-cyan-600/80 font-bold'
+                    : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-zinc-100'
+                }`}
+                title="Toggle between clean single ink color or per-layer chromatic colors"
+              >
+                {gridUnifiedInk ? 'Unified Ink' : 'Layer Colors'}
+              </button>
+            )}
+
+            {/* Update Label Badge Toggle + Editable Text */}
+            <div className="inline-flex items-center gap-1.5 pl-2 border-l border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setShowUpdateBadge((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showUpdateBadge
+                    ? 'bg-emerald-950 text-emerald-300 border-emerald-600/80 font-bold'
+                    : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                }`}
+                title="Show an editorial Update badge on the showcase header"
+              >
+                <Tag size={11} /> Update Label {showUpdateBadge ? 'ON' : 'OFF'}
+              </button>
+              {showUpdateBadge && (
+                <input
+                  type="text"
+                  value={updateLabel}
+                  onChange={(e) => setUpdateLabel(e.target.value)}
+                  maxLength={24}
+                  placeholder="UPDATED"
+                  className="h-[30px] w-28 px-2 rounded-lg bg-zinc-900 border border-emerald-700/70 focus:border-emerald-400 text-[11px] font-mono uppercase text-emerald-200 outline-none"
+                />
+              )}
             </div>
 
             {/* Theme Toggle (Exact Subqi Light / Dark) */}
@@ -698,7 +821,9 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                   className="font-mono text-[10px] uppercase tracking-[0.22em] block font-semibold"
                   style={{ color: showcasePalette.accent }}
                 >
-                  {activeCutsCount} Registered Chromatic Cuts Active
+                  {displayMode === 'grid'
+                    ? `${activeCutsCount} Separated Typeface Styles`
+                    : `${activeCutsCount} Registered Chromatic Cuts Active`}
                 </span>
                 <h2
                   className="text-2xl sm:text-3xl font-medium tracking-[-0.03em] leading-tight"
@@ -712,7 +837,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                       color: showcasePalette.accent,
                     }}
                   >
-                    Layered
+                    {displayMode === 'grid' ? 'Styles' : 'Layered'}
                   </span>
                 </h2>
               </div>
@@ -720,6 +845,19 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
 
             {/* Top-Right Swiss Technical Pills (Matches Export 1:1) */}
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] tracking-[0.12em] uppercase select-none">
+              {showUpdateBadge && updateLabel.trim() && (
+                <span
+                  className="h-[30px] px-3 inline-flex items-center justify-center gap-1.5 font-bold"
+                  style={{
+                    backgroundColor: '#059669',
+                    border: '1px solid #059669',
+                    color: '#FFFFFF',
+                  }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-200" />
+                  {updateLabel.trim().toUpperCase()}
+                </span>
+              )}
               <span
                 className="h-[30px] px-3 inline-flex items-center justify-center font-medium"
                 style={{
@@ -738,7 +876,14 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                   color: showcasePalette.ink,
                 }}
               >
-                {activeCutsCount} {activeCutsCount === 1 ? 'LAYER' : 'LAYERS'}
+                {activeCutsCount}{' '}
+                {displayMode === 'grid'
+                  ? activeCutsCount === 1
+                    ? 'STYLE'
+                    : 'STYLES'
+                  : activeCutsCount === 1
+                    ? 'LAYER'
+                    : 'LAYERS'}
               </span>
               <span
                 className="h-[30px] px-3 inline-flex items-center justify-center font-semibold"
@@ -748,20 +893,22 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                   color: '#FFFFFF',
                 }}
               >
-                CHROMATIC
+                {displayMode === 'grid' ? 'STYLE GRID' : 'CHROMATIC'}
               </span>
             </div>
           </div>
 
-          {/* Flat Dotted Stage with Stable Fixed-ViewBox 1:1 Scaling + Direct Clickable Glyph Hit-Zones */}
+          {/* Flat Dotted Stage with Aspect-Ratio Aware ViewBox + Direct Clickable Glyph Hit-Zones */}
           <div
             ref={stageRef}
             onClick={() => {
               setSelectedCharIdx(null);
               setPopoutAnchor(null);
             }}
-            className="relative w-full h-[360px] sm:h-[440px] lg:h-[490px] flex items-center justify-center select-none overflow-hidden"
+            className="relative w-full flex items-center justify-center select-none overflow-hidden"
             style={{
+              aspectRatio: `${STAGE_VB_W} / ${STAGE_VB_H}`,
+              maxHeight: '640px',
               backgroundImage: `radial-gradient(circle, ${showcasePalette.dotColor} 1.25px, transparent 1.25px)`,
               backgroundSize: '22px 22px',
             }}
@@ -772,100 +919,180 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
               preserveAspectRatio="xMidYMid meet"
               className="w-full h-full block"
             >
-              {/* Stacked Chromatic Vector Layers (Back-to-Front) */}
-              {liveBuiltLayers.map(({ layer, shaped }) => {
-                const isDimmed = soloLayerId !== null && soloLayerId !== layer.id;
-                const tx = STAGE_VB_W / 2 - (shaped.advanceWidth * liveFitFactor) / 2;
-                const baselineY =
-                  STAGE_VB_H / 2 + (shaped.ascent - shaped.descent) * 0.45 * liveFitFactor;
-
-                return (
-                  <g
-                    key={layer.id}
-                    style={{
-                      opacity: !layer.visible ? 0 : isDimmed ? 0.16 : 1,
-                      transition: 'opacity 150ms ease',
-                    }}
-                    className="pointer-events-none"
-                  >
-                    {shaped.pathD && (
-                      <path
-                        d={shaped.pathD}
-                        fill={layer.color}
-                        transform={`translate(${tx.toFixed(2)}, ${baselineY.toFixed(2)}) scale(${liveFitFactor.toFixed(4)})`}
+              {displayMode === 'grid' && liveGridData ? (
+                <>
+                  {/* Horizontal Hairline Row Dividers */}
+                  {Array.from({ length: Math.max(0, liveGridData.grid.rows - 1) }).map((_, rIdx) => {
+                    const r = rIdx + 1;
+                    const divY =
+                      liveGridData.grid.padY +
+                      r * liveGridData.grid.cellH +
+                      (r - 0.5) * liveGridData.grid.gapY;
+                    return (
+                      <line
+                        key={`row-div-${r}`}
+                        x1={liveGridData.grid.padX}
+                        y1={divY}
+                        x2={STAGE_VB_W - liveGridData.grid.padX}
+                        y2={divY}
+                        stroke={showcasePalette.rule}
+                        strokeWidth={1}
                       />
-                    )}
-                  </g>
-                );
-              })}
+                    );
+                  })}
 
-              {/* Interactive Per-Glyph Hit-Zones Directly on Top of the Letters */}
-              {interactiveSlotsLayer &&
-                interactiveSlotsLayer.shaped.slots.map((slot) => {
-                  if (slot.rawText.trim() === '') return null;
-                  const layerShaped = interactiveSlotsLayer.shaped;
-                  const baseTx = STAGE_VB_W / 2 - (layerShaped.advanceWidth * liveFitFactor) / 2;
-                  const baseTy =
-                    STAGE_VB_H / 2 +
-                    (layerShaped.ascent - layerShaped.descent) * 0.45 * liveFitFactor;
+                  {/* Separated Styles Grid Cells */}
+                  {liveGridData.built.map(({ layer, shaped }, idx) => {
+                    const { grid, labelBandH, uniformScale, labelFontSize } = liveGridData;
+                    const col = idx % grid.cols;
+                    const row = Math.floor(idx / grid.cols);
+                    const itemsInRow =
+                      row === grid.rows - 1 ? liveGridData.built.length - row * grid.cols : grid.cols;
+                    const rowTotalW = itemsInRow * grid.cellW + (itemsInRow - 1) * grid.gapX;
+                    const rowStartX = (STAGE_VB_W - rowTotalW) / 2;
 
-                  const rectX = baseTx + slot.x * liveFitFactor;
-                  const rectY = baseTy - (sharedMetrics.ascent + 6) * liveFitFactor;
-                  const rectW = Math.max(14, slot.advanceWidth * liveFitFactor);
-                  const rectH = (sharedMetrics.height + 12) * liveFitFactor;
+                    const cellX = rowStartX + col * (grid.cellW + grid.gapX);
+                    const cellY = grid.padY + row * (grid.cellH + grid.gapY);
+                    const cellCx = cellX + grid.cellW / 2;
+                    const glyphZoneCy = cellY + (grid.cellH - labelBandH) / 2;
 
-                  const isSelected = selectedCharIdx === slot.charIndex;
-                  const isHovered = hoveredCharIdx === slot.charIndex;
-                  const hasAlts = (charAlternatesMap[slot.charIndex] || []).length > 0;
-                  const hasOverride = Boolean(charOverrides[slot.charIndex]);
-                  const showGuide = showAltGuides && hasOverride;
+                    const tx = cellCx - (shaped.advanceWidth * uniformScale) / 2;
+                    const baselineY =
+                      glyphZoneCy + (shaped.ascent - shaped.descent) * 0.45 * uniformScale;
+                    const unifiedFill = isDark ? '#E2ECFF' : '#162863';
+                    const fill = gridUnifiedInk ? unifiedFill : layer.color;
+                    const labelY = cellY + grid.cellH - Math.round(labelBandH * 0.28);
+                    const isDimmed = soloLayerId !== null && soloLayerId !== layer.id;
 
-                  return (
-                    <g key={`hit-${slot.charIndex}`}>
-                      <rect
-                        x={rectX}
-                        y={rectY}
-                        width={rectW}
-                        height={rectH}
-                        rx={4}
-                        fill={
-                          isSelected
-                            ? 'rgba(43, 92, 255, 0.14)'
-                            : isHovered
-                              ? 'rgba(43, 92, 255, 0.08)'
-                              : 'transparent'
-                        }
-                        stroke={
-                          isSelected
-                            ? showcasePalette.accent
-                            : isHovered
-                              ? 'rgba(43, 92, 255, 0.55)'
-                              : showGuide
-                                ? 'rgba(43, 92, 255, 0.4)'
-                                : 'transparent'
-                        }
-                        strokeWidth={isSelected ? 1.5 : 1}
-                        strokeDasharray={showGuide && !isSelected && !isHovered ? '4 3' : undefined}
-                        className="cursor-pointer transition-all"
-                        onMouseEnter={() => setHoveredCharIdx(slot.charIndex)}
-                        onMouseLeave={() =>
-                          setHoveredCharIdx((prev) => (prev === slot.charIndex ? null : prev))
-                        }
-                        onClick={(e) => handleGlyphHitClick(e, slot.charIndex)}
-                      />
-                      {/* Alternate indicator dot (only on hover/selected, or persistently when Show Alternate Guides is ON) */}
-                      {(isHovered || isSelected || showGuide) && (hasAlts || hasOverride) && (
-                        <circle
-                          cx={rectX + rectW / 2}
-                          cy={rectY - 6}
-                          r={3.5}
-                          fill={showcasePalette.accent}
-                          className="pointer-events-none"
-                        />
-                      )}
-                    </g>
-                  );
-                })}
+                    return (
+                      <g
+                        key={`grid-cell-${layer.id}`}
+                        style={{
+                          opacity: isDimmed ? 0.22 : 1,
+                          transition: 'opacity 150ms ease',
+                        }}
+                      >
+                        {shaped.pathD && (
+                          <path
+                            d={shaped.pathD}
+                            fill={fill}
+                            transform={`translate(${tx.toFixed(2)}, ${baselineY.toFixed(2)}) scale(${uniformScale.toFixed(4)})`}
+                          />
+                        )}
+                        <text
+                          x={cellCx}
+                          y={labelY}
+                          textAnchor="middle"
+                          fill={showcasePalette.inkMuted}
+                          fontFamily="'JetBrains Mono', monospace"
+                          fontSize={labelFontSize}
+                          fontWeight={600}
+                          letterSpacing="1.6"
+                        >
+                          {layer.label.toUpperCase()}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  {/* Stacked Chromatic Vector Layers (Back-to-Front) */}
+                  {liveBuiltLayers.map(({ layer, shaped }) => {
+                    const isDimmed = soloLayerId !== null && soloLayerId !== layer.id;
+                    const tx = STAGE_VB_W / 2 - (shaped.advanceWidth * liveFitFactor) / 2;
+                    const baselineY =
+                      STAGE_VB_H / 2 + (shaped.ascent - shaped.descent) * 0.45 * liveFitFactor;
+
+                    return (
+                      <g
+                        key={layer.id}
+                        style={{
+                          opacity: !layer.visible ? 0 : isDimmed ? 0.16 : 1,
+                          transition: 'opacity 150ms ease',
+                        }}
+                        className="pointer-events-none"
+                      >
+                        {shaped.pathD && (
+                          <path
+                            d={shaped.pathD}
+                            fill={layer.color}
+                            transform={`translate(${tx.toFixed(2)}, ${baselineY.toFixed(2)}) scale(${liveFitFactor.toFixed(4)})`}
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  {/* Interactive Per-Glyph Hit-Zones Directly on Top of the Letters */}
+                  {interactiveSlotsLayer &&
+                    interactiveSlotsLayer.shaped.slots.map((slot) => {
+                      if (slot.rawText.trim() === '') return null;
+                      const layerShaped = interactiveSlotsLayer.shaped;
+                      const baseTx = STAGE_VB_W / 2 - (layerShaped.advanceWidth * liveFitFactor) / 2;
+                      const baseTy =
+                        STAGE_VB_H / 2 +
+                        (layerShaped.ascent - layerShaped.descent) * 0.45 * liveFitFactor;
+
+                      const rectX = baseTx + slot.x * liveFitFactor;
+                      const rectY = baseTy - (sharedMetrics.ascent + 6) * liveFitFactor;
+                      const rectW = Math.max(14, slot.advanceWidth * liveFitFactor);
+                      const rectH = (sharedMetrics.height + 12) * liveFitFactor;
+
+                      const isSelected = selectedCharIdx === slot.charIndex;
+                      const isHovered = hoveredCharIdx === slot.charIndex;
+                      const hasAlts = (charAlternatesMap[slot.charIndex] || []).length > 0;
+                      const hasOverride = Boolean(charOverrides[slot.charIndex]);
+                      const showGuide = showAltGuides && hasOverride;
+
+                      return (
+                        <g key={`hit-${slot.charIndex}`}>
+                          <rect
+                            x={rectX}
+                            y={rectY}
+                            width={rectW}
+                            height={rectH}
+                            rx={4}
+                            fill={
+                              isSelected
+                                ? 'rgba(43, 92, 255, 0.14)'
+                                : isHovered
+                                  ? 'rgba(43, 92, 255, 0.08)'
+                                  : 'transparent'
+                            }
+                            stroke={
+                              isSelected
+                                ? showcasePalette.accent
+                                : isHovered
+                                  ? 'rgba(43, 92, 255, 0.55)'
+                                  : showGuide
+                                    ? 'rgba(43, 92, 255, 0.4)'
+                                    : 'transparent'
+                            }
+                            strokeWidth={isSelected ? 1.5 : 1}
+                            strokeDasharray={showGuide && !isSelected && !isHovered ? '4 3' : undefined}
+                            className="cursor-pointer transition-all"
+                            onMouseEnter={() => setHoveredCharIdx(slot.charIndex)}
+                            onMouseLeave={() =>
+                              setHoveredCharIdx((prev) => (prev === slot.charIndex ? null : prev))
+                            }
+                            onClick={(e) => handleGlyphHitClick(e, slot.charIndex)}
+                          />
+                          {/* Alternate indicator dot */}
+                          {(isHovered || isSelected || showGuide) && (hasAlts || hasOverride) && (
+                            <circle
+                              cx={rectX + rectW / 2}
+                              cy={rectY - 6}
+                              r={3.5}
+                              fill={showcasePalette.accent}
+                              className="pointer-events-none"
+                            />
+                          )}
+                        </g>
+                      );
+                    })}
+                </>
+              )}
             </svg>
 
             {/* FLOATING TYPE-TESTER STYLE ALTERNATE & CROPPED GLYPH POPOUT */}

@@ -168,6 +168,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
 
   // Display mode (Stacked Chromatic vs Separated Styles Grid) + Update Badge
   const [displayMode, setDisplayMode] = useState<ShowcaseDisplayMode>('stacked');
+  const [gridSampleText, setGridSampleText] = useState<string>('B');
   const [gridUnifiedInk, setGridUnifiedInk] = useState<boolean>(true);
   const [showUpdateBadge, setShowUpdateBadge] = useState<boolean>(false);
   const [updateLabel, setUpdateLabel] = useState<string>('UPDATED');
@@ -394,6 +395,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
         scale: exportScale,
         shaping: shapingOptions,
         displayMode,
+        gridSampleText,
         gridUnifiedInk,
         showUpdateBadge,
         updateLabel,
@@ -460,16 +462,18 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
   const liveGridData = useMemo(() => {
     if (displayMode !== 'grid') return null;
     const visible = layers.filter((l) => l.visible && loadedFonts[l.fontIndex]);
-    const grid = computeAutoGridLayout(visible.length, STAGE_VB_W, STAGE_VB_H);
-    const refSize = 120;
+    const gridText = (gridSampleText || 'B').trim() || 'B';
+    const gridCharLen = Array.from(gridText).length;
+    const grid = computeAutoGridLayout(visible.length, STAGE_VB_W, STAGE_VB_H, gridCharLen);
+    const refSize = 180;
     const built = visible.map((layer) => {
       const f = loadedFonts[layer.fontIndex]?.font;
       const shaped = f
         ? buildLayerPathAtOrigin(
             f,
-            sampleText,
+            gridText,
             refSize,
-            letterSpacing * (refSize / Math.max(48, fontSize)),
+            gridCharLen > 1 ? letterSpacing * (refSize / Math.max(48, fontSize)) : 0,
             shapingOptions
           )
         : { pathD: '', advanceWidth: 0, ascent: refSize * 0.75, descent: refSize * 0.2, slots: [] };
@@ -477,16 +481,16 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
     });
     const maxAdv = Math.max(1, ...built.map((b) => b.shaped.advanceWidth));
     const maxGlyphH = Math.max(
-      refSize * 0.85,
+      refSize * 0.82,
       ...built.map((b) => b.shaped.ascent + b.shaped.descent)
     );
-    const labelBandH = Math.max(24, Math.min(42, Math.round(grid.cellH * 0.24)));
-    const availW = grid.cellW * 0.88;
-    const availH = Math.max(28, (grid.cellH - labelBandH) * 0.78);
+    const labelBandH = Math.max(26, Math.min(42, Math.round(grid.cellH * 0.2)));
+    const availW = grid.cellW * 0.86;
+    const availH = Math.max(36, (grid.cellH - labelBandH) * 0.82);
     const uniformScale = Math.min(availW / maxAdv, availH / maxGlyphH);
-    const labelFontSize = Math.max(11, Math.min(17, Math.round(grid.cellH * 0.088)));
+    const labelFontSize = Math.max(11, Math.min(16, Math.round(grid.cellH * 0.072)));
     return { grid, built, labelBandH, uniformScale, labelFontSize };
-  }, [displayMode, layers, loadedFonts, STAGE_VB_W, STAGE_VB_H, sampleText, letterSpacing, fontSize, shapingOptions]);
+  }, [displayMode, layers, loadedFonts, STAGE_VB_W, STAGE_VB_H, gridSampleText, letterSpacing, fontSize, shapingOptions]);
 
   return (
     <div className="space-y-5">
@@ -531,18 +535,32 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
             </div>
 
             {displayMode === 'grid' && (
-              <button
-                type="button"
-                onClick={() => setGridUnifiedInk((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
-                  gridUnifiedInk
-                    ? 'bg-cyan-950 text-cyan-300 border-cyan-600/80 font-bold'
-                    : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-zinc-100'
-                }`}
-                title="Toggle between clean single ink color or per-layer chromatic colors"
-              >
-                {gridUnifiedInk ? 'Unified Ink' : 'Layer Colors'}
-              </button>
+              <>
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-[10px] font-mono uppercase text-zinc-400">Glyph:</span>
+                  <input
+                    type="text"
+                    value={gridSampleText}
+                    onChange={(e) => setGridSampleText(e.target.value)}
+                    maxLength={12}
+                    placeholder="B"
+                    title="Single capital letter (e.g. B, R, A) or short word for Separated Styles Grid"
+                    className="h-[30px] w-14 px-2 text-center rounded-lg bg-zinc-900 border border-zinc-700 focus:border-cyan-500 text-xs font-mono font-bold text-zinc-100 outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGridUnifiedInk((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                    gridUnifiedInk
+                      ? 'bg-cyan-950 text-cyan-300 border-cyan-600/80 font-bold'
+                      : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-zinc-100'
+                  }`}
+                  title="Toggle between clean single ink color or per-layer chromatic colors"
+                >
+                  {gridUnifiedInk ? 'Unified Ink' : 'Layer Colors'}
+                </button>
+              </>
             )}
 
             {/* Update Label Badge Toggle + Editable Text */}
@@ -921,7 +939,7 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
             >
               {displayMode === 'grid' && liveGridData ? (
                 <>
-                  {/* Horizontal Hairline Row Dividers */}
+                  {/* Edge-to-edge Horizontal Hairline Row Dividers matching canvas UI border */}
                   {Array.from({ length: Math.max(0, liveGridData.grid.rows - 1) }).map((_, rIdx) => {
                     const r = rIdx + 1;
                     const divY =
@@ -931,12 +949,13 @@ export const LayeredShowcaseExporter: React.FC<LayeredShowcaseExporterProps> = (
                     return (
                       <line
                         key={`row-div-${r}`}
-                        x1={liveGridData.grid.padX}
+                        x1={0}
                         y1={divY}
-                        x2={STAGE_VB_W - liveGridData.grid.padX}
+                        x2={STAGE_VB_W}
                         y2={divY}
                         stroke={showcasePalette.rule}
                         strokeWidth={1}
+                        vectorEffect="non-scaling-stroke"
                       />
                     );
                   })}

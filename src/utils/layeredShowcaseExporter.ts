@@ -43,6 +43,7 @@ export interface ShowcaseExportParams {
   scale: number; // 1 or 2
   shaping: ShowcaseShapingOptions;
   displayMode?: ShowcaseDisplayMode;
+  gridSampleText?: string;
   gridUnifiedInk?: boolean;
   showUpdateBadge?: boolean;
   updateLabel?: string;
@@ -61,24 +62,28 @@ export interface AutoGridLayout {
 
 /**
  * Computes a balanced grid layout (cols x rows) that auto-adjusts to any canvas aspect ratio
- * (2:1 Wide, 3:2 Standard, 16:9, 1:1) and any number of visible font styles.
+ * (2:1 Wide, 3:2 Standard, 16:9, 1:1), number of visible styles, and specimen length
+ * (single capital glyph like "B" -> near-square tall cells for maximum detail).
  */
 export function computeAutoGridLayout(
   count: number,
   stageW: number,
-  stageH: number
+  stageH: number,
+  charCount = 1
 ): AutoGridLayout {
   const n = Math.max(1, count);
-  const padX = Math.round(stageW * 0.045);
-  const padY = Math.round(stageH * 0.065);
-  const gapX = Math.max(16, Math.round(stageW * 0.025));
-  const gapY = Math.max(18, Math.round(stageH * 0.055));
+  const isCompactGlyph = charCount <= 2;
+  const padX = Math.round(stageW * (isCompactGlyph ? 0.032 : 0.045));
+  const padY = Math.round(stageH * (isCompactGlyph ? 0.048 : 0.065));
+  const gapX = Math.max(14, Math.round(stageW * (isCompactGlyph ? 0.018 : 0.025)));
+  const gapY = Math.max(18, Math.round(stageH * (isCompactGlyph ? 0.05 : 0.055)));
   const availW = Math.max(120, stageW - padX * 2);
   const availH = Math.max(100, stageH - padY * 2);
 
   let bestCols = 1;
   let bestScore = -Infinity;
-  const targetRatio = 2.55;
+  // Single capital glyph (e.g. "B") looks largest & sharpest in near-square/slightly portrait cells (~0.92)
+  const targetRatio = isCompactGlyph ? 0.92 : charCount <= 5 ? 1.65 : 2.55;
 
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
@@ -89,7 +94,7 @@ export function computeAutoGridLayout(
     const ratioPenalty = Math.abs(Math.log(ratio / targetRatio));
     const emptySlots = cols * rows - n;
     const areaScore = Math.log(cellW * cellH);
-    const score = areaScore - ratioPenalty * 1.35 - emptySlots * 0.14;
+    const score = areaScore - ratioPenalty * 1.45 - emptySlots * 0.16;
     if (score > bestScore) {
       bestScore = score;
       bestCols = cols;
@@ -517,6 +522,7 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
     height,
     shaping,
     displayMode = 'stacked',
+    gridSampleText = 'B',
     gridUnifiedInk = true,
     showUpdateBadge = false,
     updateLabel = 'UPDATED',
@@ -549,17 +555,19 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
   let stageContentSvg = '';
 
   if (isGridMode) {
-    // Non-Stacking Separated Styles Grid (auto-adjusted to canvas ratio & style count)
-    const grid = computeAutoGridLayout(activeLayers.length, cardW, stageH);
-    const refSize = 120;
+    // Non-Stacking Separated Styles Grid (default single capital glyph "B" for crystal-clear micro-detail)
+    const gridText = (gridSampleText || 'B').trim() || 'B';
+    const gridCharLen = Array.from(gridText).length;
+    const grid = computeAutoGridLayout(activeLayers.length, cardW, stageH, gridCharLen);
+    const refSize = 180;
     const gridBuilt = activeLayers.map((layer) => {
       const f = loadedFonts[layer.fontIndex]?.font;
       const shaped = f
         ? buildLayerPathAtOrigin(
             f,
-            sampleText,
+            gridText,
             refSize,
-            letterSpacing * (refSize / Math.max(48, fontSize)),
+            gridCharLen > 1 ? letterSpacing * (refSize / Math.max(48, fontSize)) : 0,
             shaping
           )
         : { pathD: '', advanceWidth: 0, ascent: refSize * 0.75, descent: refSize * 0.2, slots: [] };
@@ -568,22 +576,22 @@ export function buildShowcaseSvgString(params: ShowcaseExportParams): string {
 
     const maxAdv = Math.max(1, ...gridBuilt.map((b) => b.shaped.advanceWidth));
     const maxGlyphH = Math.max(
-      refSize * 0.85,
+      refSize * 0.82,
       ...gridBuilt.map((b) => b.shaped.ascent + b.shaped.descent)
     );
-    const labelBandH = Math.max(28, Math.min(48, Math.round(grid.cellH * 0.24)));
-    const availCellW = grid.cellW * 0.88;
-    const availCellH = Math.max(32, (grid.cellH - labelBandH) * 0.78);
+    const labelBandH = Math.max(30, Math.min(48, Math.round(grid.cellH * 0.2)));
+    const availCellW = grid.cellW * 0.86;
+    const availCellH = Math.max(40, (grid.cellH - labelBandH) * 0.82);
     const uniformScale = Math.min(availCellW / maxAdv, availCellH / maxGlyphH);
-    const labelFontSize = Math.max(12, Math.min(20, Math.round(grid.cellH * 0.088)));
+    const labelFontSize = Math.max(12, Math.min(18, Math.round(grid.cellH * 0.072)));
     const unifiedFill = theme === 'dark' ? '#E2ECFF' : '#162863';
 
-    // Crisp horizontal hairline divider between rows
+    // Edge-to-edge horizontal divider lines matching the exact canvas UI border color & 1px stroke
     const rowDividers: string[] = [];
     for (let r = 1; r < grid.rows; r++) {
-      const divY = stageY + grid.padY + r * grid.cellH + (r - 0.5) * grid.gapY;
+      const divY = Math.round(stageY + grid.padY + r * grid.cellH + (r - 0.5) * grid.gapY) + 0.5;
       rowDividers.push(
-        `<line x1="${(cardX + grid.padX).toFixed(1)}" y1="${divY.toFixed(1)}" x2="${(cardX + cardW - grid.padX).toFixed(1)}" y2="${divY.toFixed(1)}" stroke="${palette.rule}" stroke-width="1" />`
+        `<line x1="${cardX}" y1="${divY.toFixed(1)}" x2="${cardX + cardW}" y2="${divY.toFixed(1)}" stroke="${palette.rule}" stroke-width="1" />`
       );
     }
 
